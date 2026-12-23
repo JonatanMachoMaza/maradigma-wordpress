@@ -1403,8 +1403,8 @@ msgstr "Datums"
 msgid "Full day charter"
 msgstr "Dagverhuur"
 
-msgid "Select full day if you want the boat for the entire day. Otherwise, choose a half-day schedule."
-msgstr "Selecteer een hele dag als u de boot de hele dag wilt. Kies anders een schema voor een halve dag."
+msgid "Select full day if you want the boat for the entire day. Otherwise, choose one of the schedules."
+msgstr "Kies de hele dag als je de boot de hele dag wilt. Kies anders een van de tijden."
 
 msgid "Select a schedule"
 msgstr "Selecteer een schema"
@@ -1577,8 +1577,8 @@ msgstr "Eventuele geselecteerde aanvullende diensten worden aan het totaal toege
 msgid "If you have any questions, please contact support."
 msgstr "Als u vragen heeft, neem dan contact op met de ondersteuning."
 
-msgid "Choose your preferred half-day schedule for this day charter."
-msgstr "Kies uw gewenste halve-dagschema voor deze dagverhuur."
+msgid "Choose your preferred schedule for this date."
+msgstr "Kies de gewenste tijd voor deze datum."
 
 msgid "Management fee"
 msgstr "Beheerkosten"
@@ -5448,3 +5448,165 @@ msgstr "Rank Math niet gedetecteerd"
 
 msgid "SEO title and description (Yoast SEO / Rank Math)"
 msgstr "SEO-titel en -beschrijving (Yoast SEO / Rank Math)"
+
+msgid "Discount applied"
+msgstr "Korting toegepast"
+
+msgid "already included in the price"
+msgstr "al verwerkt in de prijs"
+
+msgid "Menu for each passenger"
+msgstr "Menu voor elke passagier"
+
+msgid "Adult {number}"
+msgstr "Volwassene {number}"
+
+msgid "Child {number}"
+msgstr "Kind {number}"
+
+msgid "{price} per person"
+msgstr "{price} per persoon"
+
+msgid "{price} per adult"
+msgstr "{price} per volwassene"
+
+msgid "{price} per child"
+msgstr "{price} per kind"
+
+msgid "children free"
+msgstr "kinderen gratis"
+
+msgid "each day"
+msgstr "per dag"
+
+msgid "Type of booking"
+msgstr "Soort boeking"
+
+msgid "Day charter"
+msgstr "Dagverhuur"
+
+msgid "By the hour"
+msgstr "Per uur"
+
+msgid "Tickets"
+msgstr "Tickets"
+
+msgid "Duration"
+msgstr "Duur"
+
+msgid "Start time"
+msgstr "Starttijd"
+
+msgid "Quantity"
+msgstr "Aantal"
+
+msgid "Participants"
+msgstr "Deelnemers"
+
+msgid "Choose a departure"
+msgstr "Kies een vertrek"
+
+msgid "Choose your tickets"
+msgstr "Kies je tickets"
+
+msgid "Choose your group and number of participants"
+msgstr "Kies je groep en het aantal deelnemers"
+
+msgid "Next dates with departures"
+msgstr "Volgende data met vertrekken"
+
+msgid "{min} to {max} years"
+msgstr "{min} tot {max} jaar"
+
+msgid "Up to {max} years"
+msgstr "Tot en met {max} jaar"
+
+msgid "From {min} years"
+msgstr "Vanaf {min} jaar"
+
+msgid "Select a menu…"
+msgstr "Kies een menu…"
+
+msgid "Same menu for everyone"
+msgstr "Hetzelfde menu voor iedereen"
+
+msgid "Select a start time…"
+msgstr "Kies een starttijd…"
+
+msgid "No start times left for this duration"
+msgstr "Geen starttijden meer voor deze duur"
+
+msgid "There is no hourly price for this number of people on this date."
+msgstr "Er is op deze datum geen uurprijs voor dit aantal personen."
+
+msgid "Loading departures…"
+msgstr "Vertrekken laden…"
+
+msgid "Try again"
+msgstr "Opnieuw proberen"
+
+msgid "There are no departures with free places on this date."
+msgstr "Er zijn op deze datum geen vertrekken met vrije plaatsen."
+
+msgid "Places available: {count}"
+msgstr "Beschikbare plaatsen: {count}"
+
+msgid "Groups available: {count}"
+msgstr "Beschikbare groepen: {count}"
+
+msgid "Not available"
+msgstr "Niet beschikbaar"
+
+msgid "No tickets chosen yet"
+msgstr "Nog geen tickets gekozen"
+
+msgid "Enter a code."
+msgstr "Vul een code in."
+
+msgid "This code could not be applied to your booking."
+msgstr "Deze code kon niet op je boeking worden toegepast."
+
+msgid "Please choose a menu for each passenger."
+msgstr "Kies een menu voor elke passagier."
+
+msgid "Please choose a start time."
+msgstr "Kies een starttijd."
+
+#: includes/AssetsManager.php
+msgid "These dates are not available. Please choose other dates."
+msgstr "Deze datums zijn niet beschikbaar. Kies andere datums."
+
+msgid "That start time is no longer available. Please choose another one."
+msgstr "Die starttijd is niet meer beschikbaar. Kies een andere."
+
+msgid "Please choose a departure."
+msgstr "Kies een vertrek."
+
+msgid "Please choose at least one ticket."
+msgstr "Kies minstens één ticket."
+
+msgid "There are not enough places left on this departure."
+msgstr "Er zijn niet genoeg plaatsen vrij voor dit vertrek."
+
+msgid "This departure no longer accepts online bookings. Please choose another one."
+msgstr "Dit vertrek is niet meer online te boeken. Kies een ander."
+
+msgid "This departure has changed. Please check the time and choose it again."
+msgstr "Dit vertrek is gewijzigd. Controleer de tijd en kies het opnieuw."
+
+msgid "These tickets cannot be booked online right now. Please choose another departure."
+msgstr "Deze tickets zijn nu niet online te boeken. Kies een ander vertrek."
+
+#. translators: %s: Maradigma, linked to its website.
+#, php-format
+msgid "Bookings powered by %s"
+msgstr "Boekingen beheerd met %s"
+
+msgid "Maradigma credit"
+msgstr "Maradigma-vermelding"
+
+msgid "Show \"Bookings powered by Maradigma\" in the booking window"
+msgstr "Toon ‘Boekingen beheerd met Maradigma’ in het boekingsvenster"
+
+msgid "Off by default. Adds a small line with a link to maradigma.com at the bottom of the booking window. If your website uses a page cache, clear it after changing this option."
+msgstr "Standaard uitgeschakeld. Voegt onderaan het boekingsvenster een kleine regel met een link naar maradigma.com toe. Als je website een paginacache gebruikt, leeg die dan na het wijzigen van deze optie."

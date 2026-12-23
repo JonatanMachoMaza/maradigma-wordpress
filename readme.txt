@@ -4,7 +4,7 @@ Tags: boat rental, yacht charter, booking, availability, fleet management
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.1.212
+Stable tag: 0.1.214
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -123,6 +123,10 @@ Yes. When Yoast SEO or Rank Math is installed and active, each sync fills the SE
 
 Yes. The boat base slug setting accepts the `{{destination}}` and `{{boat_type}}` placeholders. For example, `es:{{destination}}/alquiler-{{boat_type}},en:{{destination}}/boat-rental-{{boat_type}}` generates localized paths such as `/mallorca/alquiler-yate/boat-slug/` and `/ibiza/alquiler-lancha/boat-slug/`. The values are synchronized from the connected Maradigma account. Re-synchronize existing boats after enabling this route format.
 
+= Does the plugin add a Maradigma credit or link to my website? =
+
+Not unless you ask for it. The option in **Maradigma > Settings > Booking** is off by default. When you enable it, one line reading "Bookings powered by Maradigma", with a link to maradigma.com, appears in small print at the bottom of the booking window.
+
 = Does the plugin load frontend libraries from public CDNs? =
 
 No. The supported frontend libraries distributed with the plugin are bundled locally. Boat media returned by the connected Maradigma account may still be displayed from Maradigma-provided URLs.
@@ -158,6 +162,21 @@ The repository includes `package.json`, `package-lock.json`, and the Vite config
 6. Boat synchronization workflow and status.
 
 == Changelog ==
+
+= 0.1.214 =
+* Booking form: customers can enter promotional codes. Maradigma checks the code and the discount appears in the price.
+* Booking form: boats rented by the hour show their durations, prices and free start times.
+* Booking form: extras such as catering can ask for the menu of each passenger, with one button to choose the same menu for everyone.
+* Booking form: ticket services show their departures, free places, and individual and group tickets.
+* Booking form: clearer messages when a price is not available, and the chosen extras are kept after a payment that did not go through.
+* Booking form: it opens on the first available day instead of a day that is already booked, and no longer continues with dates that are not available.
+* The booking success page shows "Reservation confirmed" only when Maradigma reports the booking as paid.
+* Settings: the content types chosen for linking boats, such as WooCommerce products, are kept the first time you save. Before, they had to be saved twice.
+* New option in **Settings > Booking**, off by default, to show a small "Bookings powered by Maradigma" line in the booking window.
+
+= 0.1.213 =
+* Fixed a payment return issue that could show a confirmed reservation when the API returned the text "false". The booking form now requires an explicit paid status for the matching cart and rejects conflicting payment details.
+* The booking form no longer restores customer details from a different cart.
 
 = 0.1.212 =
 * Multilingual settings such as the SEO templates accept commas inside each language's text: "es:…,en:…" is split only where the next language code starts, and a value that does not start with a language code is used for every language.
@@ -421,6 +440,12 @@ The repository includes `package.json`, `package-lock.json`, and the Vite config
 * Improved readme documentation for the current feature set.
 
 == Upgrade Notice ==
+
+= 0.1.214 =
+Adds promotional codes, hourly rentals, menus per passenger and tickets to the booking form, and confirms bookings only after payment.
+
+= 0.1.213 =
+Update to prevent incorrect booking confirmations after online payment.
 
 = 0.1.212 =
 Multilingual SEO templates can contain commas.

@@ -1443,8 +1443,8 @@ msgstr "Dates"
 msgid "Full day charter"
 msgstr "Lloguer de dia complet"
 
-msgid "Select full day if you want the boat for the entire day. Otherwise, choose a half-day schedule."
-msgstr "Selecciona dia complet si vols el vaixell durant tot el dia. En cas contrari, tria un horari de mig dia."
+msgid "Select full day if you want the boat for the entire day. Otherwise, choose one of the schedules."
+msgstr "Selecciona dia complet si vols el vaixell durant tot el dia. En cas contrari, tria un dels horaris."
 
 msgid "Select a schedule"
 msgstr "Selecciona un horari"
@@ -1617,8 +1617,8 @@ msgstr "Qualsevol servei addicional seleccionat s'afegirà al total."
 msgid "If you have any questions, please contact support."
 msgstr "Si tens qualsevol pregunta, posa't en contacte amb suport."
 
-msgid "Choose your preferred half-day schedule for this day charter."
-msgstr "Tria el teu horari preferit de mig dia per a aquest lloguer de dia."
+msgid "Choose your preferred schedule for this date."
+msgstr "Tria l’horari que prefereixis per a aquesta data."
 
 msgid "Management fee"
 msgstr "Despeses de gestió"
@@ -5524,3 +5524,165 @@ msgstr "Rank Math no detectat"
 
 msgid "SEO title and description (Yoast SEO / Rank Math)"
 msgstr "Títol i descripció SEO (Yoast SEO / Rank Math)"
+
+msgid "Discount applied"
+msgstr "Descompte aplicat"
+
+msgid "already included in the price"
+msgstr "ja inclòs en el preu"
+
+msgid "Menu for each passenger"
+msgstr "Menú de cada passatger"
+
+msgid "Adult {number}"
+msgstr "Adult {number}"
+
+msgid "Child {number}"
+msgstr "Nen {number}"
+
+msgid "{price} per person"
+msgstr "{price} per persona"
+
+msgid "{price} per adult"
+msgstr "{price} per adult"
+
+msgid "{price} per child"
+msgstr "{price} per nen"
+
+msgid "children free"
+msgstr "nens gratis"
+
+msgid "each day"
+msgstr "cada dia"
+
+msgid "Type of booking"
+msgstr "Tipus de reserva"
+
+msgid "Day charter"
+msgstr "Lloguer per dia"
+
+msgid "By the hour"
+msgstr "Per hores"
+
+msgid "Tickets"
+msgstr "Tiquets"
+
+msgid "Duration"
+msgstr "Durada"
+
+msgid "Start time"
+msgstr "Hora d’inici"
+
+msgid "Quantity"
+msgstr "Quantitat"
+
+msgid "Participants"
+msgstr "Participants"
+
+msgid "Choose a departure"
+msgstr "Tria una sortida"
+
+msgid "Choose your tickets"
+msgstr "Tria els teus tiquets"
+
+msgid "Choose your group and number of participants"
+msgstr "Tria el teu grup i el nombre de participants"
+
+msgid "Next dates with departures"
+msgstr "Pròximes dates amb sortides"
+
+msgid "{min} to {max} years"
+msgstr "De {min} a {max} anys"
+
+msgid "Up to {max} years"
+msgstr "Fins a {max} anys"
+
+msgid "From {min} years"
+msgstr "Des de {min} anys"
+
+msgid "Select a menu…"
+msgstr "Tria un menú…"
+
+msgid "Same menu for everyone"
+msgstr "El mateix menú per a tothom"
+
+msgid "Select a start time…"
+msgstr "Tria l’hora d’inici…"
+
+msgid "No start times left for this duration"
+msgstr "No queden hores d’inici per a aquesta durada"
+
+msgid "There is no hourly price for this number of people on this date."
+msgstr "No hi ha preu per hores per a aquest nombre de persones en aquesta data."
+
+msgid "Loading departures…"
+msgstr "Carregant sortides…"
+
+msgid "Try again"
+msgstr "Torna-ho a provar"
+
+msgid "There are no departures with free places on this date."
+msgstr "No hi ha sortides amb places lliures en aquesta data."
+
+msgid "Places available: {count}"
+msgstr "Places disponibles: {count}"
+
+msgid "Groups available: {count}"
+msgstr "Grups disponibles: {count}"
+
+msgid "Not available"
+msgstr "No disponible"
+
+msgid "No tickets chosen yet"
+msgstr "Encara no has triat tiquets"
+
+msgid "Enter a code."
+msgstr "Escriu un codi."
+
+msgid "This code could not be applied to your booking."
+msgstr "No s’ha pogut aplicar aquest codi a la teva reserva."
+
+msgid "Please choose a menu for each passenger."
+msgstr "Tria un menú per a cada passatger."
+
+msgid "Please choose a start time."
+msgstr "Tria una hora d’inici."
+
+#: includes/AssetsManager.php
+msgid "These dates are not available. Please choose other dates."
+msgstr "Aquestes dates no estan disponibles. Tria’n unes altres."
+
+msgid "That start time is no longer available. Please choose another one."
+msgstr "Aquesta hora d’inici ja no està disponible. Tria’n una altra."
+
+msgid "Please choose a departure."
+msgstr "Tria una sortida."
+
+msgid "Please choose at least one ticket."
+msgstr "Tria com a mínim un tiquet."
+
+msgid "There are not enough places left on this departure."
+msgstr "No queden prou places en aquesta sortida."
+
+msgid "This departure no longer accepts online bookings. Please choose another one."
+msgstr "Aquesta sortida ja no admet reserves en línia. Tria’n una altra."
+
+msgid "This departure has changed. Please check the time and choose it again."
+msgstr "Aquesta sortida ha canviat. Comprova l’hora i torna-la a triar."
+
+msgid "These tickets cannot be booked online right now. Please choose another departure."
+msgstr "Aquests tiquets no es poden reservar en línia ara mateix. Tria una altra sortida."
+
+#. translators: %s: Maradigma, linked to its website.
+#, php-format
+msgid "Bookings powered by %s"
+msgstr "Reserves gestionades amb %s"
+
+msgid "Maradigma credit"
+msgstr "Signatura de Maradigma"
+
+msgid "Show \"Bookings powered by Maradigma\" in the booking window"
+msgstr "Mostra «Reserves gestionades amb Maradigma» a la finestra de reserva"
+
+msgid "Off by default. Adds a small line with a link to maradigma.com at the bottom of the booking window. If your website uses a page cache, clear it after changing this option."
+msgstr "Desactivat per defecte. Afegeix una línia petita amb un enllaç a maradigma.com al peu de la finestra de reserva. Si el teu web fa servir memòria cau de pàgina, buida-la després de canviar aquesta opció."

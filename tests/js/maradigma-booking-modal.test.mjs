@@ -8,15 +8,17 @@ const source = await readFile(
   "utf8"
 );
 
-function loadBookingModalClass() {
+function loadBookingModalClass(href = "https://example.invalid/") {
   const document = {
     readyState: "loading",
     addEventListener() {},
   };
   const window = {
+    location: { href },
     MaradigmaConfig: {},
   };
   const context = vm.createContext({
+    URL,
     console,
     document,
     window,
@@ -26,6 +28,81 @@ function loadBookingModalClass() {
 
   return window.MaradigmaBookingModal;
 }
+
+async function paymentReturn(response, result = "success") {
+  const Modal = loadBookingModalClass("https://example.invalid/?bchShopCart=test&payment=" + result);
+  const modal = Object.assign(Object.create(Modal.prototype), {
+    cfg: {},
+    state: { form: {}, currentStep: 1 },
+    _fetchShopCart: async () => response,
+    async _hydrateBoatOnOpen() {},
+    async open() {},
+    _openRecoveredModal() {},
+    render() {},
+    _t: key => key,
+    _show(_, key) { this.message = key; },
+    _showErrorAndScroll(key) { this.message = key; },
+  });
+  await modal._handleReturnFromPayment();
+  return modal;
+}
+
+function cart(fields) {
+  return { status: "success", data: { shop_cart: { uuid: "test" }, ...fields } };
+}
+
+for (const [field, payload] of [
+  ["is_paid", value => ({ is_paid: value })],
+  ["paid", value => ({ is_paid: true, paid: value })],
+  ["payment.paid", value => ({ is_paid: true, payment: { paid: value } })],
+]) {
+  test(`payment return requires boolean true for ${field}`, async () => {
+    for (const value of ["false", "0", "true", "1", 1, 0, false, null, "", [], {}, true]) {
+      const modal = await paymentReturn(cart(payload(value)));
+      assert.equal(modal.state.currentStep, value === true ? 4 : 3, JSON.stringify(value));
+      assert.equal(modal.state.paymentReturn.is_paid, value === true);
+      if (value !== true) assert.equal(modal.message, "ui.paymentNotConfirmed");
+    }
+  });
+}
+
+test("payment return rejects a redirect, reference or legacy flag alone", async () => {
+  const conflict = await paymentReturn({ ...cart({ is_paid: true }), is_paid: false });
+  assert.equal(conflict.state.currentStep, 3);
+  assert.equal(conflict.state.paymentReturn.is_paid, false);
+  for (const data of [{}, { payment: { reference: "ref" } }, { paid: true }, { payment: { paid: true } }, { paid: true, is_paid: false }]) {
+    const modal = await paymentReturn(cart(data));
+    assert.equal(modal.state.currentStep, 3);
+    assert.equal(modal.state.paymentReturn.is_paid, false);
+  }
+});
+
+test("payment return never restores an invalid or mismatched cart", async () => {
+  for (const response of [
+    { ...cart({ is_paid: true }), status: "error" },
+    { ...cart({ is_paid: true }), success: false },
+    { status: "success", data: { is_paid: true } },
+    cart({ is_paid: true, shop_cart: { uuid: "other", first_name: "Test" } }),
+    { is_paid: true }, null,
+  ]) {
+    const modal = await paymentReturn(response);
+    assert.equal(modal.message, "errors.shopCartNotFound");
+    assert.equal(modal.state.currentStep, 1);
+    assert.equal(modal.state.uuid_shop_cart, undefined);
+    assert.equal(modal.state.paymentReturn, undefined);
+    assert.deepEqual(modal.state.form, {});
+  }
+});
+
+test("unpaid returns preserve pending and failed recovery, verified payment wins over URL", async () => {
+  const pending = await paymentReturn(cart({ is_paid: "false" }), "");
+  assert.equal(pending.message, "ui.paymentPending");
+  const failed = await paymentReturn(cart({ is_paid: "false" }), "error");
+  assert.equal(failed.state.currentStep, 3);
+  assert.equal(failed.message, "ui.paymentCancelled");
+  const paid = await paymentReturn(cart({ is_paid: true }), "error");
+  assert.equal(paid.state.currentStep, 4);
+});
 
 test("toggles rental terms without rerendering the step or resetting its scroll", async () => {
   const MaradigmaBookingModal = loadBookingModalClass();

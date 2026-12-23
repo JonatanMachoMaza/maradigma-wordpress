@@ -209,7 +209,7 @@ class MaradigmaApiClient {
   }
 
   _isPublicMaradigmaRestPath(pathname) {
-    return /(?:^|\/)(?:wp-json\/)?maradigma\/v1\/(?:countries|quote|boats-archive|boats\/\d+|boat|boat\/price-on-booking|calendar|booking|booking\/online|booking\/security-token|shop-cart\/[0-9a-zA-Z_-]+|booking\/rental-terms(?:\/[^/]+)?)$/.test(String(pathname || ""));
+    return /(?:^|\/)(?:wp-json\/)?maradigma\/v1\/(?:countries|quote|boats-archive|boats\/\d+|boat|boat\/price-on-booking|boat\/ticket-departures|boat\/ticket-quote|calendar|booking|booking\/online|booking\/security-token|shop-cart\/[0-9a-zA-Z_-]+|booking\/rental-terms(?:\/[^/]+)?)$/.test(String(pathname || ""));
   }
 
   _isBookingWriteUrl(url) {

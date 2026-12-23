@@ -13,7 +13,9 @@ use WP_REST_Response;
 use Maradigma\Settings;
 use Maradigma\ExternalApiClient;
 use Maradigma\Support\BoatBookingAvailability;
+use Maradigma\Support\BookingSelection;
 use Maradigma\Support\Debugger;
+use Maradigma\Support\Logger;
 use Maradigma\Support\PublicBookingGuard;
 use RuntimeException;
 
@@ -276,6 +278,26 @@ final class AjaxController
             [
                 'methods'             => 'POST',
                 'callback'            => [__CLASS__, 'handleBoatPriceOnBooking'],
+                'permission_callback' => '__return_true',
+            ]
+        );
+
+        register_rest_route(
+            'maradigma/v1',
+            '/boat/ticket-departures',
+            [
+                'methods'             => 'GET',
+                'callback'            => [__CLASS__, 'handleTicketDepartures'],
+                'permission_callback' => '__return_true',
+            ]
+        );
+
+        register_rest_route(
+            'maradigma/v1',
+            '/boat/ticket-quote',
+            [
+                'methods'             => 'POST',
+                'callback'            => [__CLASS__, 'handleTicketQuote'],
                 'permission_callback' => '__return_true',
             ]
         );
@@ -1158,6 +1180,11 @@ final class AjaxController
      *   "customer_is_skipper": true,             // optional
      *   "get_data_gi": false,                    // optional
      *   "selected_id_additional_services": [1,2] // optional (array or csv string)
+     *   "pax": 4, "pax_children": 1,             // optional, party for discounts and per-passenger extras
+     *   "discount_code": "SUMMER10",             // optional, the API answers with an error when it does not apply
+     *   "passenger_choices": {"22": [{"type": "adult", "position": 1, "option": 11}]}, // optional menus
+     *   "reservation_type": "hourly",            // optional, with duration_minutes, time_start and time_end
+     *   "language": "es"                         // optional, language of the API messages
      * }
      *
      * @param WP_REST_Request $request
@@ -1198,10 +1225,26 @@ final class AjaxController
                 $query['selected_additional_services'] = $params['selected_additional_services'];
             }
 
+            $query += BookingSelection::quoteFields($params);
+
             $client = self::createApiClient();
+            self::applyVisitorLanguage($client, $params['language'] ?? null);
 
             // Calls your External API client method you asked for
             $result = $client->getServicePriceOnBooking('boats', $boatId, $query);
+
+            // The client returns the API refusals (no price, invalid code…) instead of throwing.
+            if (($result['status'] ?? '') === 'error') {
+                $message = $result['message'] ?? $result['error']['message'] ?? '';
+
+                return new WP_REST_Response([
+                    'success' => false,
+                    'error'   => [
+                        'code'    => 'boat_price_on_booking_error',
+                        'message' => is_string($message) && $message !== '' ? $message : __('Price calculation error', 'maradigma'),
+                    ],
+                ], self::refusalStatus($client->getLastStatusCode()));
+            }
 
             return new WP_REST_Response($result, 200);
         } catch (\Throwable $e) {
@@ -1215,6 +1258,127 @@ final class AjaxController
                 ],
                 500
             );
+        }
+    }
+
+    /**
+     * GET /wp-json/maradigma/v1/boat/ticket-departures
+     *
+     * Departures with free places of a boat sold by ticket. The API answers with an
+     * error when the boat cannot be booked online or the period is longer than 63 days.
+     */
+    public static function handleTicketDepartures(WP_REST_Request $request): WP_REST_Response
+    {
+        $boatId = absint($request->get_param('boat_id'));
+        $groupId = absint($request->get_param('id_group'));
+        $dateStart = BookingSelection::date($request->get_param('date_start'));
+        $dateEnd = BookingSelection::date($request->get_param('date_end'));
+
+        if ($boatId < 1 || $groupId < 1 || $dateStart === null || $dateEnd === null) {
+            return self::ticketError('ticket_selection_invalid', 400);
+        }
+
+        try {
+            $client = self::createApiClient();
+            self::applyVisitorLanguage($client, $request->get_param('language'));
+            $result = $client->getTicketDepartures($groupId, $boatId, $dateStart, $dateEnd);
+            if (($result['status'] ?? '') !== 'success') {
+                return self::ticketFailure($result, $client->getLastStatusCode());
+            }
+
+            $departures = $result['result']['departures'] ?? null;
+            $response = new WP_REST_Response([
+                'success' => true,
+                'data' => ['departures' => BookingSelection::publicDepartures(is_array($departures) ? $departures : [])],
+            ], 200);
+            $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+
+            return $response;
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['where' => __METHOD__]);
+
+            return self::ticketError('ticket_availability_failed', 500);
+        }
+    }
+
+    /**
+     * POST /wp-json/maradigma/v1/boat/ticket-quote
+     *
+     * Price and free places for the chosen departure and tickets.
+     */
+    public static function handleTicketQuote(WP_REST_Request $request): WP_REST_Response
+    {
+        $params = $request->get_json_params() ?? [];
+        $selection = BookingSelection::ticketSelection($params['ticket_selection'] ?? null);
+        if ($selection === null) {
+            return self::ticketError('ticket_selection_invalid', 400);
+        }
+
+        try {
+            $client = self::createApiClient();
+            self::applyVisitorLanguage($client, $params['language'] ?? null);
+            $result = $client->quoteTicketDeparture($selection);
+            if (($result['status'] ?? '') !== 'success' || !is_array($result['result'] ?? null)) {
+                return self::ticketFailure($result, $client->getLastStatusCode());
+            }
+
+            $quote = $result['result'];
+            if (($quote['can_fulfill'] ?? true) !== false) {
+                $booking = $client->bookingOnline(
+                    BookingSelection::ticketTotalsRequest($selection, $quote, home_url('/'))
+                );
+                $totals = BookingSelection::ticketTotals($booking);
+                if (($booking['status'] ?? '') !== 'success' || $totals === null) {
+                    return self::ticketFailure($booking, $client->getLastStatusCode());
+                }
+                $quote['booking_totals'] = $totals;
+            }
+
+            return new WP_REST_Response(['success' => true, 'data' => $quote], 200);
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['where' => __METHOD__]);
+
+            return self::ticketError('ticket_quote_failed', 500);
+        }
+    }
+
+    /**
+     * Repeats an API ticket refusal with its code, which the booking window translates.
+     *
+     * @param array<string,mixed> $result
+     */
+    private static function ticketFailure(array $result, int $status): WP_REST_Response
+    {
+        $code = $result['error']['code'] ?? null;
+
+        return self::ticketError(
+            is_string($code) && $code !== '' ? sanitize_key($code) : 'ticket_quote_failed',
+            self::refusalStatus($status)
+        );
+    }
+
+    /**
+     * HTTP status for the browser when the API refuses a request. 401 and 403 speak of the
+     * site's own API key, so the browser must not take them for its own session.
+     */
+    private static function refusalStatus(int $status): int
+    {
+        return $status >= 400 && $status < 500 && $status !== 401 && $status !== 403 ? $status : 502;
+    }
+
+    private static function ticketError(string $code, int $status): WP_REST_Response
+    {
+        return new WP_REST_Response(['success' => false, 'error' => ['code' => $code, 'message' => $code]], $status);
+    }
+
+    /**
+     * Asks the API for its messages in the language of the page, when the page sends it.
+     */
+    private static function applyVisitorLanguage(ExternalApiClient $client, mixed $language): void
+    {
+        $locale = is_string($language) ? self::normalizeRequestLanguageCandidate($language) : '';
+        if ($locale !== '') {
+            $client->setLanguage($locale);
         }
     }
 
@@ -1293,6 +1457,7 @@ final class AjaxController
                     'phone' => (string)($params['phone'] ?? ''),
                 ],
             ];
+            $post['booking'] = array_merge($post['booking'], BookingSelection::bookingFields($params));
 
             // Without a method the API applies the tenant's default online method; an
             // empty value would bypass that default, and 'card' (older modal builds)
@@ -1313,7 +1478,7 @@ final class AjaxController
             }
 
             $add = $params['selected_id_additional_services'] ?? [];
-            if (is_array($add) && $add !== []) {
+            if (is_array($add) && $add !== [] && !BookingSelection::isTicketBooking($params)) {
                 $post['additional_services'] = array_map('strval', $add);
                 $post['selected_id_additional_services'] = array_map('strval', $add);
             }
@@ -1372,6 +1537,8 @@ final class AjaxController
                 'id_time_slot' => $post['booking']['id_time_slot'],
                 'pax' => $post['booking']['pax'],
                 'pax_children' => $post['booking']['pax_children'],
+                'reservation_type' => (string) ($post['booking']['reservation_type'] ?? ''),
+                'has_discount_code' => isset($post['booking']['discount_code']) ? 1 : 0,
                 'additional_services_count' => isset($post['additional_services']) && is_array($post['additional_services']) ? count($post['additional_services']) : 0,
                 'has_uuid_shop_cart' => $post['uuid_shop_cart'] !== '' ? 1 : 0,
                 'has_customer' => $post['customer']['email'] !== '' || $post['customer']['phone'] !== '' ? 1 : 0,

@@ -7,8 +7,10 @@ namespace Maradigma;
 use Maradigma\Support\ArchiveFilterControls;
 use Maradigma\Support\ArchiveScope;
 use Maradigma\Support\BoatBookingAvailability;
+use Maradigma\Support\BookingCredit;
 use Maradigma\Support\Sanitizer;
 use Maradigma\Support\SelectedBoats;
+use Maradigma\Support\ShopCartVerifier;
 use Maradigma\Support\Utils;
 
 /**
@@ -7355,7 +7357,7 @@ final class ShortcodeRegistry
             data-boat-id="<?php echo esc_attr((string) $identifier); ?>"
             data-lang="<?php echo esc_attr(strtolower($langSlug)); ?>"
             data-locale="<?php echo esc_attr(str_replace('_', '-', $locale)); ?>"
-            data-expand="service_prices,service_additional_services,service_unavailability_dates"
+            data-expand="service_prices,service_price_rates,service_additional_services,service_unavailability_dates"
             data-quote-endpoint="<?php echo esc_attr((string) $quoteEndpoint); ?>"
             data-redirect-url-success="<?php echo esc_attr($redirectUrlSuccess); ?>"
             data-calendar-display="<?php echo esc_attr($calendarDisplay); ?>"
@@ -7433,6 +7435,11 @@ final class ShortcodeRegistry
                     <?php if ($buttonsPosition === 'footer'): ?>
                         <?php self::renderBookingModalActions(false); ?>
                     <?php endif; ?>
+
+                    <?php
+                    // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Plugin-generated markup with an escaped label and a fixed link.
+                    echo BookingCredit::render();
+                    ?>
                 </div>
             </div>
         </div>
@@ -7476,10 +7483,10 @@ final class ShortcodeRegistry
      *
      * Expected query params:
      * - bchShopCart={uuid}
-     * - payment=success|error (optional)
+     * - payment=success|error (optional, only chooses the message of an unpaid cart)
      *
      * Data source:
-     * - Validates the shop cart through the external API.
+     * - Validates the shop cart through the external API, the only proof of payment.
      * - Reuses the same payload semantics already used by the frontend booking flow:
      *   - shop_cart
      *   - booking
@@ -7538,67 +7545,35 @@ final class ShortcodeRegistry
             $client   = ExternalApiClient::fromSettings($settings);
             $client->setLanguage(self::getLanguage());
 
-            $response = $client->validateShopCart($uuidShopCart);
-
-            $payload = [];
-            if (
-                isset($response['status']) &&
-                $response['status'] === 'success' &&
-                isset($response['data']) &&
-                is_array($response['data'])
-            ) {
-                $payload = $response['data'];
-            } elseif (
-                isset($response['success']) &&
-                $response['success'] === true &&
-                isset($response['data']) &&
-                is_array($response['data'])
-            ) {
-                $payload = $response['data'];
-            } elseif (isset($response['result']) && is_array($response['result'])) {
-                $payload = $response['result'];
-            } elseif (is_array($response)) {
-                $payload = $response;
-            }
-
-            $isPaid = false;
-
-            if (
-                (isset($payload['paid']) && (bool) $payload['paid'] === true) ||
-                (isset($payload['is_paid']) && (bool) $payload['is_paid'] === true) ||
-                (
-                    isset($payload['payment']) &&
-                    is_array($payload['payment']) &&
-                    !empty($payload['payment']['paid'])
-                ) ||
-                (
-                    isset($payload['payment']) &&
-                    is_array($payload['payment']) &&
-                    !empty($payload['payment']['reference'])
-                )
-            ) {
-                $isPaid = true;
-            }
-
-            if (!$isPaid && $paymentStatus === 'success') {
-                $isPaid = true;
-            }
-
-            if (!$isPaid && (string) $atts['show_if_not_paid'] !== '1') {
+            $verified = ShopCartVerifier::verify($client->validateShopCart($uuidShopCart), $uuidShopCart);
+            if ($verified === null) {
                 $errorMessage = trim((string) $atts['error_message']);
                 if ($errorMessage === '') {
-                    $errorMessage = (string) __('We could not confirm the payment for this booking.', 'maradigma');
+                    $errorMessage = (string) __('Booking information not found.', 'maradigma');
                 }
 
                 return '<div class="md-booking-success md-booking-success--error"><p>' . esc_html($errorMessage) . '</p></div>';
             }
 
-            $shopCart = [];
-            if (isset($payload['shop_cart']) && is_array($payload['shop_cart'])) {
-                $shopCart = $payload['shop_cart'];
-            } else {
-                $shopCart = $payload;
+            $payload = $verified['payload'];
+            $isPaid = $verified['paid'];
+
+            // The gateway may still be confirming when the customer returns, so a "success"
+            // return asks to refresh instead of saying that the payment failed.
+            $notPaidMessage = $paymentStatus === 'success'
+                ? (string) __('Payment not completed yet. If you already paid, refresh in a moment.', 'maradigma')
+                : (string) __('We could not confirm the payment for this booking.', 'maradigma');
+
+            if (!$isPaid && (string) $atts['show_if_not_paid'] !== '1') {
+                $errorMessage = trim((string) $atts['error_message']);
+                if ($errorMessage === '') {
+                    $errorMessage = $notPaidMessage;
+                }
+
+                return '<div class="md-booking-success md-booking-success--error"><p>' . esc_html($errorMessage) . '</p></div>';
             }
+
+            $shopCart = $payload['shop_cart'];
 
             $booking = [];
             if (isset($payload['booking']) && is_array($payload['booking'])) {
@@ -7759,7 +7734,9 @@ final class ShortcodeRegistry
             }
 
             $amountPaid = '';
-            if (!empty($payment['total_price'])) {
+            if (!$isPaid) {
+                $amountPaid = '—';
+            } elseif (!empty($payment['total_price'])) {
                 $amountPaid = (string) $payment['total_price'];
             } elseif (
                 isset($cartSummary['prepayment']) &&
@@ -7805,17 +7782,23 @@ final class ShortcodeRegistry
 
             ob_start();
         ?>
-            <div class="md-booking-success md-booking-success--success">
+            <div class="md-booking-success <?php echo $isPaid ? 'md-booking-success--success' : 'md-booking-success--unpaid'; ?>">
                 <div class="md-booking-success__hero">
-                    <div class="md-booking-success__icon">✓</div>
-                    <div class="md-booking-success__hero-content">
-                        <h2 class="md-booking-success__title">
-                            <?php echo esc_html__('Reservation confirmed', 'maradigma'); ?>
-                        </h2>
-                        <p class="md-booking-success__text">
-                            <?php echo esc_html__('Your reservation is now confirmed. Below you can review your booking and payment details.', 'maradigma'); ?>
-                        </p>
-                    </div>
+                    <?php if ($isPaid): ?>
+                        <div class="md-booking-success__icon">✓</div>
+                        <div class="md-booking-success__hero-content">
+                            <h2 class="md-booking-success__title">
+                                <?php echo esc_html__('Reservation confirmed', 'maradigma'); ?>
+                            </h2>
+                            <p class="md-booking-success__text">
+                                <?php echo esc_html__('Your reservation is now confirmed. Below you can review your booking and payment details.', 'maradigma'); ?>
+                            </p>
+                        </div>
+                    <?php else: ?>
+                        <div class="md-booking-success__hero-content">
+                            <p class="md-booking-success__text"><?php echo esc_html($notPaidMessage); ?></p>
+                        </div>
+                    <?php endif; ?>
                 </div>
 
                 <div class="md-booking-success__card">

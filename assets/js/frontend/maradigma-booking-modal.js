@@ -81,13 +81,17 @@ class MaradigmaBookingModal {
 			boat_data: null,
 
 			uuid_shop_cart: "",
+			cartSignature: "",
 			bookingOnline: null,
 
 			ui: {
 				termsOpen: false,
+				promoOpen: false,
 			},
 
 			api: null,
+			discount: { input: "", error: "", busy: false },
+			tickets: null,
 
 			form: {
 				date_start: "",
@@ -109,6 +113,11 @@ class MaradigmaBookingModal {
 				payment_method: "",
 				accept_terms: false,
 				additionals_selected: {},
+				discount_code: "",
+				passenger_choices: {},
+				booking_mode: "standard",
+				hourly: { duration: 0, time_start: "" },
+				tickets: { departure: "", quantities: {} },
 			},
 
 			paymentReturn: {
@@ -265,6 +274,12 @@ class MaradigmaBookingModal {
 
 		if (!this._boundToggleClickHandler) {
 			this._boundToggleClickHandler = (e) => {
+				const actionEl = e?.target?.closest?.("[data-md-action]");
+				if (actionEl) {
+					this._handleActionClick(actionEl.getAttribute("data-md-action"), actionEl);
+					return;
+				}
+
 				const btn = e?.target?.closest?.("[data-md-toggle]");
 				if (!btn) {
 					return;
@@ -284,6 +299,8 @@ class MaradigmaBookingModal {
 
 				panel.setAttribute("data-md-open", isOpen ? "0" : "1");
 				btn.setAttribute("aria-expanded", isOpen ? "false" : "true");
+
+				if (key === "promo-code") this._setPromoOpen(!isOpen);
 			};
 		}
 
@@ -291,6 +308,13 @@ class MaradigmaBookingModal {
 		if (this.modal && this.modal !== this.wrapper) {
 			this.modal.addEventListener("click", this._boundToggleClickHandler, true);
 		}
+
+		this.modal.addEventListener("keydown", (e) => {
+			if (e.key === "Enter" && e.target?.matches?.('[data-md-discount-input="1"]')) {
+				e.preventDefault();
+				void this._applyDiscountCode();
+			}
+		});
 
 		if (window.MaradigmaEvents && typeof window.MaradigmaEvents.on === "function" && !this._bookingOpenBusBound) {
 			this._bookingOpenBusBound = true;
@@ -358,20 +382,27 @@ class MaradigmaBookingModal {
 				this.state.form.pax_children = 0;
 			}
 
-			this._applyDefaultDatesOnOpen();
 			this._openModal();
 			this._isOpen = true;
 			this._scrollModalBodyToTop("auto");
 
 			this.lastPriceKeyQueued = "";
 			this.lastPriceKeyDone = "";
+			this._refusedStarts = new Set();
+			this._ticketsReadyFor = "";
+			if (this.state.tickets) this.state.tickets.from = "";
 
 			this.render();
 
-			await this._hydrateBoatOnOpen({ forceRefresh: true }).catch(() => { });
+			const hadDates = !!(this.state.form.date_start && this.state.form.date_end);
+			const isBoatLoaded = await this._loadBoat({ forceRefresh: true });
+			this._applyDefaultDatesOnOpen(hadDates);
 			if (this.state.currentStep === 1) {
 				this.render();
 				this.schedulePriceOnBooking();
+			}
+			if (!isBoatLoaded) {
+				this._showErrorAndScroll(this._t("errors.temporaryUnavailable", "We cannot process your request right now. Please try again later."));
 			}
 
 			void this._getCountries(this.cfg?.lang || "EN").catch(() => { });
@@ -501,10 +532,7 @@ class MaradigmaBookingModal {
 			this._bindFlatpickrStep1();
 			this._renderOrUpdateSkipperPrompt();
 
-			const tsWrap = this.stepContainer?.querySelector('[data-md-timeslot-wrap="1"]');
-			if (tsWrap) {
-				tsWrap.innerHTML = this._renderTimeslotSelectorIfNeeded();
-			}
+			this._refreshScheduleBlock();
 		}
 
 		if (step === 2) {
@@ -547,12 +575,6 @@ class MaradigmaBookingModal {
 		const footerCloseBtn = this.modal?.querySelector('.md-modal__footer [data-md-close]');
 		const bookingUrl = this.state?.paymentReturn?.booking?.url || "";
 
-		const quoteUi = this._extractSidebarQuoteData();
-		const amountFormatted =
-			quoteUi?.payOnlineFormatted ||
-			quoteUi?.totalFormatted ||
-			"";
-
 		if (this.backBtn) {
 			this.backBtn.classList.add("md-footer__back");
 
@@ -594,13 +616,8 @@ class MaradigmaBookingModal {
 			this.nextBtn.classList.add("md-footer__next");
 
 			if (step === 3) {
-				const confirmAndPayText = this._t("ui.confirmAndPay", "Confirm and pay");
-				const buttonText = amountFormatted
-					? `${confirmAndPayText} · ${amountFormatted}`
-					: confirmAndPayText;
-
 				this.nextBtn.innerHTML = `
-        <span>${this._esc(buttonText)}</span>
+        <span>${this._esc(this._getPayButtonText())}</span>
         ${nextIcon}
       `;
 				this.nextBtn.style.display = "";
@@ -675,10 +692,7 @@ class MaradigmaBookingModal {
 			this._bindFlatpickrStep1();
 			this._renderOrUpdateSkipperPrompt();
 
-			const tsWrap = this.stepContainer?.querySelector('[data-md-timeslot-wrap="1"]');
-			if (tsWrap) {
-				tsWrap.innerHTML = this._renderTimeslotSelectorIfNeeded();
-			}
+			this._refreshScheduleBlock();
 		}
 
 		if (step === 2) {
@@ -726,10 +740,7 @@ class MaradigmaBookingModal {
 			"";
 
 		if (uuid) {
-			this.state.uuid_shop_cart = String(uuid);
-			try {
-				localStorage.setItem("md_uuid_shop_cart", String(uuid));
-			} catch { }
+			this._rememberCart(uuid, payload);
 		}
 
 		this.state.bookingOnline = res;
@@ -760,7 +771,13 @@ class MaradigmaBookingModal {
 			pax_children: String(this.state.form.children_included ? this._getClampedChildrenCount() : 0),
 			message: String(this.state.form.message || "").trim(),
 			selected_id_additional_services: this._getSelectedAdditionalsIds(),
+			...this._getBookingModeFields(),
 		};
+
+		// A cart is only valid for what it was created with: after a change, ask for a new one.
+		if (this.state.cartSignature && this.state.cartSignature !== this._getSelectionSignature(out)) {
+			out.uuid_shop_cart = "";
+		}
 
 		if (step === 1) {
 			return out;
@@ -822,7 +839,7 @@ class MaradigmaBookingModal {
 		}
 
 		const isInlineCalendar = this.cfg.calendarDisplay === "inline";
-		const isSingleMode = this.cfg.calendarSelectionMode === "single";
+		const isSingleMode = this._isSingleDateMode();
 		const calendarContainer = isInlineCalendar
 			? this.stepContainer?.querySelector('[data-md-calendar-inline="1"]')
 			: null;
@@ -1158,6 +1175,12 @@ class MaradigmaBookingModal {
 		if (!ds || !de || !boatIdInt) return;
 
 		const isMultiDay = ds !== de;
+		const mode = this._syncBookingMode();
+
+		if (mode === "tickets") {
+			void this._refreshTickets();
+			return;
+		}
 
 		if (isMultiDay) {
 			this.state.form.full_day = true;
@@ -1165,10 +1188,7 @@ class MaradigmaBookingModal {
 			this.state.form.timeslot = null;
 		}
 
-		const selectedAdd = this._getSelectedAdditionalsIds().join(",");
-		const fullDayKey = this.state.form.full_day ? "1" : "0";
-		const tsKey = this.state.form.full_day ? "" : String(this.state.form.timeslot_id || "");
-		const key = this._makePriceKey(boatIdInt, ds, de, selectedAdd + "|" + fullDayKey + "|" + tsKey);
+		const key = this._currentPriceKey();
 
 		if (key === this.lastPriceKeyDone) return;
 		if (key === this.lastPriceKeyQueued) return;
@@ -1199,7 +1219,15 @@ class MaradigmaBookingModal {
 
 		try {
 			const payload = this._buildPriceOnBookingPayload(boatIdInt, ds, de);
-			const data = await this.api.postJson(this.cfg.priceOnBookingEndpoint, payload, { signal: this.priceAbort.signal });
+			const data = await this._requestQuoteOrDropDiscount(payload, { signal: this.priceAbort.signal });
+
+			if (payload.time_start && this._isQuoteUnavailable(data)) {
+				this.lastPriceKeyDone = key;
+				this._setExtrasBusy(false);
+				this._handleRefusedStartTime(data);
+				return;
+			}
+
 			const hasBookableSelection = this._toInt(payload?.id_time_slot ?? 0, 0) > 0 || this.state.form.full_day === true;
 
 			if (hasBookableSelection && this._isQuoteUnavailable(data)) {
@@ -1209,9 +1237,16 @@ class MaradigmaBookingModal {
 				return;
 			}
 
+			if (this._isPriceErrorShown) {
+				this._isPriceErrorShown = false;
+				this._hide(this.errBox);
+			}
+
 			this.state.quote = data;
 			this._lastQuoteOk = data;
-			this.lastPriceKeyDone = key;
+			this.lastPriceKeyDone = payload.discount_code && !this.state.form.discount_code
+				? this._currentPriceKey()
+				: key;
 
 			this._syncPaymentDefaultsFromQuote(data);
 
@@ -1223,14 +1258,22 @@ class MaradigmaBookingModal {
 		} catch (e) {
 			if (e && e.name === "AbortError") return;
 
+			// The price on screen belongs to the previous choice.
+			this.state.quote = null;
+			this._lastQuoteOk = null;
+			this.lastPriceKeyDone = "";
+			this.lastPriceKeyQueued = "";
 			this._setExtrasBusy(false);
+			this.handleBoatPriceOnBooking();
 
+			this._isPriceErrorShown = true;
 			this._showErrorAndScroll(e?.message || this._t("errors.priceOnBookingError", "Price calculation error"));
 		}
 	}
 
 	_buildPriceOnBookingPayload(boatIdInt, ds, de) {
 		const selectedIds = this._getSelectedAdditionalsIds();
+		const choices = this._getPassengerChoicesPayload();
 
 		const fullDay = this.state.form.full_day === true;
 		const idTimeSlot = !fullDay ? this._toInt(this.state.form.timeslot_id ?? 0, 0) : 0;
@@ -1243,6 +1286,24 @@ class MaradigmaBookingModal {
 			...(typeof this.state.form.customer_is_skipper === "boolean" ? { customer_is_skipper: this.state.form.customer_is_skipper } : {}),
 			...(typeof this.state.form.get_data_gi === "boolean" ? { get_data_gi: this.state.form.get_data_gi } : {}),
 			selected_id_additional_services: selectedIds,
+			language: String(this.cfg.lang || ""),
+			pax: this._getPartySize(),
+			pax_children: this._getClampedChildrenCount(this.state.form.people),
+			...this._getHourlyQuoteFields(),
+			...(this.state.form.discount_code ? { discount_code: this.state.form.discount_code } : {}),
+			...(Object.keys(choices).length ? { passenger_choices: choices } : {}),
+		};
+	}
+
+	_getHourlyQuoteFields() {
+		if (this._getBookingMode() !== "hourly") return {};
+
+		const { duration, time_start: start } = this._hourlyState();
+
+		return {
+			reservation_type: "hourly",
+			duration_minutes: duration,
+			...(start ? { time_start: start, time_end: this._getHourlyEndTime() } : {}),
 		};
 	}
 
@@ -1271,7 +1332,7 @@ class MaradigmaBookingModal {
 			delete this._boatCache[boatId];
 		}
 
-		await this._hydrateBoatOnOpen({ forceRefresh: true }).catch(() => { });
+		await this._loadBoat({ forceRefresh: true });
 
 		if (this.state.currentStep === 1) {
 			this.render();
@@ -1335,13 +1396,10 @@ class MaradigmaBookingModal {
 		const q = this._extractSidebarQuoteData();
 
 		const extrasWrap = this.stepContainer?.querySelector('[data-md-extras-live="1"]');
-		if (extrasWrap) extrasWrap.innerHTML = this._renderExtrasBlock(q);
+		this._replaceHtml(extrasWrap, this._renderExtrasBlock(q));
 
-		const sideCard = this.stepContainer?.querySelector("#bookingSideBarCard");
-		if (sideCard) sideCard.outerHTML = this._renderBookingSidebarCard();
-
-		const tsWrap = this.stepContainer?.querySelector('[data-md-timeslot-wrap="1"]');
-		if (tsWrap) tsWrap.innerHTML = this._renderTimeslotSelectorIfNeeded();
+		this._refreshSidebarCard();
+		this._refreshScheduleBlock();
 
 		this._renderOrUpdateSkipperPrompt();
 	}
@@ -1396,6 +1454,19 @@ class MaradigmaBookingModal {
 			time_end: "",
 			id_time_slot: null,
 		};
+
+		if (this._getBookingMode() === "hourly") {
+			out.time_start = this._hourlyState().time_start;
+			out.time_end = this._getHourlyEndTime();
+			return out;
+		}
+
+		if (this._getBookingMode() === "tickets") {
+			const ticketTimes = this._ticketState().quote || this._getSelectedDeparture();
+			out.time_start = this._normalizeClockTime(ticketTimes?.time_start);
+			out.time_end = this._normalizeClockTime(ticketTimes?.time_end);
+			return out;
+		}
 
 		const ts = this.state?.form?.timeslot || null;
 		const tsId =
@@ -1867,12 +1938,8 @@ class MaradigmaBookingModal {
 
 
 			if (uuidShopCart) {
-				this.state.uuid_shop_cart = String(uuidShopCart);
-				try {
-					localStorage.setItem("md_uuid_shop_cart", String(uuidShopCart));
-				} catch (storageError) {
-					console.warn("could not store uuid in localStorage:", storageError);
-				}
+				this._rememberCart(uuidShopCart, payload);
+				this._saveSelectionDraft(uuidShopCart);
 			}
 
 			const actionUrl = typeof buildPayment?.url === "string" ? buildPayment.url : "";
@@ -1917,16 +1984,27 @@ class MaradigmaBookingModal {
 		});
 	}
 
-	_restoreStateFromShopCart(res) {
-		const payload =
-			(res?.status === "success" && res?.data && typeof res.data === "object")
-				? res.data
-				: (res?.success === true && res?.data && typeof res.data === "object")
-					? res.data
-					: (res?.result && typeof res.result === "object")
-						? res.result
-						: res || {};
+	_verifiedShopCart(res, uuid) {
+		const payload = res?.data;
+		if (
+			!uuid || res?.status !== "success" || res.error ||
+			(res.success !== undefined && res.success !== true) ||
+			payload?.shop_cart?.uuid !== uuid || payload.error ||
+			(payload.success !== undefined && payload.success !== true) ||
+			(payload.status !== undefined && payload.status !== "success")
+		) {
+			throw new Error(this._t("errors.shopCartNotFound", "Shop cart not found."));
+		}
 
+		// Only the cart's boolean is_paid confirms payment. Reject conflicting legacy flags.
+		const otherFlags = [payload.paid, payload.payment?.paid, res.is_paid, res.paid, res.payment?.paid];
+		const paid = payload.is_paid === true &&
+			otherFlags.every(flag => flag === undefined || flag === true);
+
+		return { payload, paid };
+	}
+
+	_restoreStateFromShopCart({ payload, paid }) {
 		const shopCart =
 			payload?.shop_cart ||
 			payload;
@@ -1967,12 +2045,7 @@ class MaradigmaBookingModal {
 			payment: paymentForCustomer,
 			customer: customerForCustomer,
 			booking_restore: bookingRestore,
-			is_paid: !!(
-				payload?.is_paid ??
-				payload?.paid ??
-				payload?.payment?.paid ??
-				false
-			),
+			is_paid: paid,
 		};
 
 		const boatId =
@@ -2082,8 +2155,14 @@ class MaradigmaBookingModal {
 
 		this.state.form.additionals_selected = {};
 
-		if (Array.isArray(cartAdditionals)) {
-			cartAdditionals.forEach((additionalRow) => {
+		// The cart may leave its list of extras empty and only name them in the price summary.
+		const chosenAdditionals = Array.isArray(cartAdditionals) && cartAdditionals.length
+			? cartAdditionals
+			: (Array.isArray(cartSummary?.additionals_price_ondates) ? cartSummary.additionals_price_ondates : [])
+				.filter((row) => row?.is_optional === true && row?.is_selected === true);
+
+		if (chosenAdditionals.length) {
+			chosenAdditionals.forEach((additionalRow) => {
 				const additionalId =
 					this._toInt(additionalRow?.id_additional_on_gi ?? additionalRow?.id ?? 0, 0);
 
@@ -2100,6 +2179,8 @@ class MaradigmaBookingModal {
 			};
 		}
 
+		this._restoreSelectionDraft(this.state.uuid_shop_cart || shopCart?.uuid || "", cartBooking, shopCart);
+
 		if (cartSummary && typeof cartSummary === "object") {
 			this.state.quote = cartSummary;
 			this._lastQuoteOk = cartSummary;
@@ -2108,88 +2189,11 @@ class MaradigmaBookingModal {
 	}
 
 	async _finalizeSuccessfulPaymentReturn(res) {
-		const payload =
-			(res?.status === "success" && res?.data && typeof res.data === "object")
-				? res.data
-				: (res?.success === true && res?.data && typeof res.data === "object")
-					? res.data
-					: (res?.result && typeof res.result === "object")
-						? res.result
-						: res || {};
-
-		const paid = !!(
-			payload?.paid ??
-			payload?.is_paid ??
-			payload?.payment?.paid ??
-			false
-		);
-
-		if (paid !== true) {
-			this._restoreStateFromShopCart(res);
-
-			await this._hydrateBoatOnOpen().catch(() => { });
-
-			if (
-				this.state.form.date_start &&
-				this.state.form.date_end &&
-				this._toInt(this.cfg.boatId, 0) > 0
-			) {
-				try {
-					const payloadPriceRestore = this._buildPriceOnBookingPayload(
-						this._toInt(this.cfg.boatId, 0),
-						this.state.form.date_start,
-						this.state.form.date_end
-					);
-
-					const data = await this.api.postJson(this.cfg.priceOnBookingEndpoint, payloadPriceRestore);
-
-					this.state.quote = data;
-					this._lastQuoteOk = data;
-					this._syncPaymentDefaultsFromQuote(data);
-				} catch { }
-			}
-
-			this._openRecoveredModal();
-
-			this.state.currentStep = 3;
-			this.render();
-
-			if (this.nextBtn) this.nextBtn.disabled = false;
-			if (this.backBtn) this.backBtn.disabled = false;
-
-			this._showErrorAndScroll(
-				this._t(
-					"ui.paymentNotConfirmed",
-					"We could not confirm the payment. Please try again."
-				)
-			);
-
-			return;
-		}
-
 		this._restoreStateFromShopCart(res);
 
-		await this._hydrateBoatOnOpen().catch(() => { });
+		await this._loadBoat();
 
-		if (
-			this.state.form.date_start &&
-			this.state.form.date_end &&
-			this._toInt(this.cfg.boatId, 0) > 0
-		) {
-			try {
-				const payloadPriceRestore = this._buildPriceOnBookingPayload(
-					this._toInt(this.cfg.boatId, 0),
-					this.state.form.date_start,
-					this.state.form.date_end
-				);
-
-				const data = await this.api.postJson(this.cfg.priceOnBookingEndpoint, payloadPriceRestore);
-
-				this.state.quote = data;
-				this._lastQuoteOk = data;
-				this._syncPaymentDefaultsFromQuote(data);
-			} catch { }
-		}
+		await this._requoteRestoredBooking({ paid: true });
 
 		this._openRecoveredModal();
 
@@ -2200,37 +2204,27 @@ class MaradigmaBookingModal {
 		if (this.backBtn) this.backBtn.disabled = false;
 	}
 
-	async _restoreFailedPaymentReturn(res) {
+	async _restoreFailedPaymentReturn(res, unconfirmed = false) {
 		this._restoreStateFromShopCart(res);
 
-		await this._hydrateBoatOnOpen().catch(() => { });
+		await this._loadBoat();
 
-		if (this.state.form.date_start && this.state.form.date_end && this._toInt(this.cfg.boatId, 0) > 0) {
-			try {
-				const payload = this._buildPriceOnBookingPayload(
-					this._toInt(this.cfg.boatId, 0),
-					this.state.form.date_start,
-					this.state.form.date_end
-				);
-
-				const data = await this.api.postJson(this.cfg.priceOnBookingEndpoint, payload);
-
-				this.state.quote = data;
-				this._lastQuoteOk = data;
-				this._syncPaymentDefaultsFromQuote(data);
-			} catch { }
-		}
+		await this._requoteRestoredBooking();
 
 		this._openRecoveredModal();
 
-		this.state.currentStep = 3;
+		// Without the chosen tickets (another browser) the customer has to choose them again.
+		this.state.currentStep = this._getBookingMode() === "tickets" && !this._getTicketSelection() ? 1 : 3;
 		this.render();
+		if (this.state.currentStep === 1) this.schedulePriceOnBooking();
 
 		if (this.nextBtn) this.nextBtn.disabled = false;
 		if (this.backBtn) this.backBtn.disabled = false;
 
 		this._showErrorAndScroll(
-			this._t("ui.paymentCancelled", "Payment was cancelled or failed. You can try again.")
+			unconfirmed
+				? this._t("ui.paymentNotConfirmed", "We could not confirm the payment. Please try again.")
+				: this._t("ui.paymentCancelled", "Payment was cancelled or failed. You can try again.")
 		);
 	}
 
@@ -2255,20 +2249,7 @@ class MaradigmaBookingModal {
 		window.__MD_BOOKING_PAYMENT_RETURN_HANDLED__ = handledReturns;
 
 		try {
-			const res = await this._fetchShopCart(cleanUuid);
-
-			const payload =
-				(res?.status === "success" && res?.data && typeof res.data === "object")
-					? res.data
-					: (res?.success === true && res?.data && typeof res.data === "object")
-						? res.data
-						: (res?.result && typeof res.result === "object")
-							? res.result
-							: res || {};
-
-			const paid =
-				!!(payload?.paid ?? payload?.is_paid ?? payload?.payment?.paid ?? false) ||
-				!!(payload?.payment && typeof payload.payment === "object" && payload.payment.reference);
+			const res = this._verifiedShopCart(await this._fetchShopCart(cleanUuid), cleanUuid);
 
 			this.state.uuid_shop_cart = String(cleanUuid);
 
@@ -2276,14 +2257,14 @@ class MaradigmaBookingModal {
 				localStorage.setItem("md_uuid_shop_cart", String(cleanUuid));
 			} catch { }
 
-			if (paid || payment === "success") {
+			if (res.paid === true) {
 				await this._finalizeSuccessfulPaymentReturn(res);
-			} else if (payment === "error") {
-				await this._restoreFailedPaymentReturn(res);
+			} else if (payment === "error" || payment === "success") {
+				await this._restoreFailedPaymentReturn(res, payment === "success");
 			} else {
 				this._restoreStateFromShopCart(res);
 
-				await this._hydrateBoatOnOpen().catch(() => { });
+				await this._loadBoat();
 
 				await this.open();
 
@@ -2325,6 +2306,7 @@ class MaradigmaBookingModal {
 	}
 
 	_renderStep1() {
+		const hideWithTickets = this._syncBookingMode() === "tickets" ? " md-d-none" : "";
 		const capacity = this._toInt(this.state.boat_capacity || "0", 0);
 		const peopleVal = this._toInt(this.state.form.people || "1", 1) || 1;
 		const maxChildren = this._getMaxChildrenForPeople(peopleVal);
@@ -2345,7 +2327,7 @@ class MaradigmaBookingModal {
 		}
 
 		const q = this._extractSidebarQuoteData();
-		const extrasHtml = `<div data-md-extras-live="1">${this._renderExtrasBlock(q)}</div>`;
+		const extrasHtml = `<div class="${hideWithTickets.trim()}" data-md-extras-live="1" data-md-hide-with-tickets="1">${this._renderExtrasBlock(q)}</div>`;
 
 		const childrenChecked = this.state.form.children_included ? "checked" : "";
 		const shouldShowChildrenBlock = this.cfg.showChildrenIncluded === true;
@@ -2357,7 +2339,7 @@ class MaradigmaBookingModal {
 		}
 
 		const isInlineCalendar = this.cfg.calendarDisplay === "inline";
-		const isSingleMode = this.cfg.calendarSelectionMode === "single";
+		const isSingleMode = this._isSingleDateMode();
 
 		const ds = String(this.state.form.date_start || "").trim();
 		const de = String(this.state.form.date_end || "").trim();
@@ -2407,13 +2389,13 @@ class MaradigmaBookingModal {
 
             <div class="md-col-12" data-md-timeslot-wrap="1"></div>
 
-            <div class="md-col-12 md-field">
+            <div class="md-col-12 md-field${hideWithTickets}" data-md-hide-with-tickets="1">
               <label class="md-field__label">${this._t("labels.people", "People")}</label>
               ${peopleField}
             </div>
 
             ${shouldShowChildrenBlock ? `
-              <div class="md-col-12 md-field">
+              <div class="md-col-12 md-field${hideWithTickets}" data-md-hide-with-tickets="1">
                 <label class="md-checkline">
                   <input type="checkbox" data-md-field="children_included" ${childrenChecked}>
                   <span class="md-checkline__text">
@@ -2424,7 +2406,7 @@ class MaradigmaBookingModal {
                 </label>
               </div>
 
-              <div class="md-col-12 md-field" data-md-children-wrap="1" style="${showChildrenSelect ? "" : "display:none;"}">
+              <div class="md-col-12 md-field${hideWithTickets}" data-md-hide-with-tickets="1" data-md-children-wrap="1" style="${showChildrenSelect ? "" : "display:none;"}">
                 <label class="md-field__label">${this._t("labels.chooseChildren", "Choose the number of children")}</label>
                 <select data-md-field="pax_children" name="pax_children">
                   ${childrenOptions}
@@ -2432,7 +2414,7 @@ class MaradigmaBookingModal {
               </div>
             ` : ""}
 
-            <div class="md-col-12 md-field" data-md-skipper-slot="1"></div>
+            <div class="md-col-12 md-field${hideWithTickets}" data-md-hide-with-tickets="1" data-md-skipper-slot="1"></div>
 
             <div class="md-col-12 md-field">
               <label class="md-field__label">${this._t("labels.optionalMessage", "Optional message")}</label>
@@ -2475,7 +2457,7 @@ class MaradigmaBookingModal {
 		}
 
 		const optionalRowsHtml = additionalsForUI
-			.filter((a) => this._toInt(a?.optionalType, 0) === 2)
+			.filter((a) => this._toInt(a?.optionalType, 0) === 2 || this._hasMenus(a))
 			.map((a) => {
 				const idOnGi = this._toInt(a.id, 0);
 
@@ -2486,6 +2468,25 @@ class MaradigmaBookingModal {
 				const name = this._esc(a.name || "—");
 				const price = this._esc(a.priceFormatted || this._getFreeAdditionalLabel());
 				const checked = this.state.form.additionals_selected?.[idOnGi] ? "checked" : "";
+				const note = this._getPassengerPriceNote(a);
+				const noteHtml = note ? `<div class="md-muted md-extras__item-note">${this._esc(note)}</div>` : "";
+				const menusHtml = this._hasMenus(a) && this._isExtraActive(a) ? this._renderPassengerMenus(a) : "";
+
+				if (this._toInt(a.optionalType, 0) !== 2) {
+					return `
+      <div class="md-extras__item">
+        <div class="md-extras__item-main">
+          <div class="md-extras__item-name">${name}</div>
+          <div class="md-muted md-extras__item-note">${this._esc(a.badge || "")}</div>
+        </div>
+
+        <div class="md-extras__item-side">
+          <div class="md-extras__item-price">${price}</div>
+        </div>
+      </div>
+      ${menusHtml}
+    `;
+				}
 
 				return `
       <label class="md-extras__item md-extras__item--selectable">
@@ -2495,18 +2496,21 @@ class MaradigmaBookingModal {
             data-md-additional-checkbox="1"
             data-md-id-additional-on-gi="${idOnGi}"
             data-md-id-optional-service="${this._toInt(a.idOptionalService, 0)}"
+            data-md-focus="extra:${idOnGi}"
             ${checked}
           >
         </div>
 
         <div class="md-extras__item-main">
           <div class="md-extras__item-name">${name}</div>
+          ${noteHtml}
         </div>
 
         <div class="md-extras__item-side">
           <div class="md-extras__item-price">${price}</div>
         </div>
       </label>
+      ${menusHtml}
     `;
 			})
 			.join("");
@@ -2538,7 +2542,10 @@ class MaradigmaBookingModal {
 		const dateText = this._formatDateRangeHuman(this.state.form.date_start, this.state.form.date_end);
 		const scheduleText = this.cfg.showScheduleText ? this._getSelectedScheduleRangeText() : "";
 		const dateMetaText = scheduleText ? `${dateText} · ${scheduleText}` : dateText;
-		const paxText = this._formatPassengers(this.state.form.people);
+		const isTickets = this._getBookingMode() === "tickets";
+		const paxText = isTickets && !this._getPartySize()
+			? this._t("ui.noTicketsYet", "No tickets chosen yet")
+			: this._formatPassengers(this._getPartySize());
 
 		const additionalsRowsHtml = quote.additionals?.length
 			? quote.additionals
@@ -2554,6 +2561,19 @@ class MaradigmaBookingModal {
       `)
 				.join("")
 			: "";
+
+		const ticketRowsHtml = (quote.ticketLines || [])
+			.map((line) => `
+        <div class="md-row md-row--tight">
+          <div class="md-col">
+            <div class="md-side__extra-name">${this._esc(line.name)}</div>
+          </div>
+          <div class="md-col-auto">
+            <span class="md-side__money">${this._esc(line.priceFormatted)}</span>
+          </div>
+        </div>
+      `)
+			.join("");
 
 		const commissionLineHtml =
 			quote.hasOnlineCommission && quote.onlineCommissionBaseFormatted
@@ -2572,42 +2592,7 @@ class MaradigmaBookingModal {
       `
 				: "";
 
-		const couponBlock = this.cfg.showPromoCode
-			? `
-      <div class="md-side__coupon">
-        <div class="md-side__coupon-toggle">
-          <a href="#"
-            class="md-side__toggle-link"
-            data-md-toggle="promo-code"
-            aria-expanded="false">
-            ${this._t("labels.promoCodeTitle", "Add a promotional code")}
-          </a>
-        </div>
-
-        <div class="md-side__coupon-panel"
-            data-md-toggle-panel="promo-code"
-            data-md-open="0">
-          <div class="md-row md-row--tight md-side__coupon-form">
-            <div class="md-col md-field">
-              <input
-                type="text"
-                class="md-input"
-                name="promo_code"
-                placeholder="${this._t("labels.promoCodePlaceholder", "Enter coupon")}"
-                autocomplete="off"
-              >
-            </div>
-
-            <div class="md-col-auto">
-              <button type="button" class="md-btn md-btn--ghost">
-                ${this._t("ui.apply", "Apply")}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    `
-			: "";
+		const couponBlock = this._renderDiscountBlock();
 
 		const totalsGroupHtml =
 			(
@@ -2665,7 +2650,7 @@ class MaradigmaBookingModal {
       </div>
 
       <div class="md-side__list">
-        ${quote.rentalPriceBaseFormatted || quote.rentalPriceFormatted ? `
+        ${ticketRowsHtml || (quote.rentalPriceBaseFormatted || quote.rentalPriceFormatted ? `
           <div class="md-row md-row--tight">
             <div class="md-col">
               <div class="md-side__extra-name">${this._t("labels.rentalPrice", "Rental price")}</div>
@@ -2674,7 +2659,7 @@ class MaradigmaBookingModal {
               <span class="md-side__money">${this._esc(quote.rentalPriceBaseFormatted || quote.rentalPriceFormatted)}</span>
             </div>
           </div>
-        ` : ""}
+        ` : "")}
 
         ${additionalsRowsHtml}
         ${commissionLineHtml}
@@ -2707,7 +2692,7 @@ class MaradigmaBookingModal {
             ${payNowHelpText}
           </div>
 
-          <div class="md-side__actions">
+          ${isTickets ? "" : `<div class="md-side__actions">
             <button
               type="button"
               class="md-side__toggle-link md-side__toggle-link--small"
@@ -2717,7 +2702,7 @@ class MaradigmaBookingModal {
             </button>
           </div>
 
-          ${typeof this._renderPayNowBreakdownPanel === "function" ? this._renderPayNowBreakdownPanel() : ""}
+          ${typeof this._renderPayNowBreakdownPanel === "function" ? this._renderPayNowBreakdownPanel() : ""}`}
         </div>
       `
 				: "";
@@ -2740,7 +2725,7 @@ class MaradigmaBookingModal {
             ${payAtPortHelpText}
           </div>
 
-          <div class="md-side__actions">
+          ${isTickets ? "" : `<div class="md-side__actions">
             <button
               type="button"
               class="md-side__toggle-link md-side__toggle-link--small"
@@ -2750,16 +2735,16 @@ class MaradigmaBookingModal {
             </button>
           </div>
 
-          ${typeof this._renderPayLaterBreakdownPanel === "function" ? this._renderPayLaterBreakdownPanel() : ""}
+          ${typeof this._renderPayLaterBreakdownPanel === "function" ? this._renderPayLaterBreakdownPanel() : ""}`}
         </div>
       `
 				: "";
 
-		const depositUI = typeof this._computeSecurityDepositUi === "function"
+		const depositUI = !isTickets && typeof this._computeSecurityDepositUi === "function"
 			? this._computeSecurityDepositUi()
 			: { show: false };
 
-		const fuelUI = typeof this._computeFuelUi === "function"
+		const fuelUI = !isTickets && typeof this._computeFuelUi === "function"
 			? this._computeFuelUi()
 			: { show: false };
 
@@ -3231,8 +3216,57 @@ class MaradigmaBookingModal {
 			return;
 		}
 
+		if (t.matches?.('[data-md-discount-input="1"]')) {
+			this._discountState().input = String(t.value || "");
+			return;
+		}
+
+		const menuExtra = this._toInt(t.getAttribute("data-md-menu-extra"), 0);
+		if (menuExtra) {
+			this._setMenuChoice(menuExtra, t.getAttribute("data-md-menu-passenger"), this._toInt(t.value, 0));
+			this.schedulePriceOnBooking();
+			return;
+		}
+
+		const ticketType = this._toInt(t.getAttribute("data-md-ticket-type"), 0);
+		if (ticketType) {
+			this._setTicketQuantity(ticketType, this._toInt(t.value, 0));
+			return;
+		}
+
 		const key = t.getAttribute("data-md-field");
 		if (!key) return;
+
+		if (key === "booking_mode") {
+			if (t.checked && t.value !== this._getBookingMode()) {
+				this._changeBookingMode(t.value);
+				this._refreshTicketStep();
+				this.schedulePriceOnBooking();
+			}
+			return;
+		}
+
+		if (key === "hourly_duration" || key === "hourly_start") {
+			const hourly = this._hourlyState();
+			if (key === "hourly_duration") hourly.duration = this._toInt(t.value, 0);
+			else hourly.time_start = String(t.value || "");
+
+			this._syncHourlySelection();
+			this._refreshScheduleBlock();
+			this._refreshSidebarCard();
+			this.schedulePriceOnBooking();
+			return;
+		}
+
+		if (key === "ticket_departure") {
+			if (t.checked && t.value !== this.state.form.tickets?.departure) {
+				this._ticketState().error = "";
+				this._selectDeparture(t.value);
+				this._scheduleTicketQuote();
+				this._refreshTicketStep();
+			}
+			return;
+		}
 
 		if (key === "full_day") {
 			const next = !!t.checked;
@@ -3353,7 +3387,7 @@ class MaradigmaBookingModal {
 			if (!this.state.form.date_start || !this.state.form.date_end) {
 				this._showFieldErrorAndScroll(
 					'input[data-md-range="date_range_booking"]',
-					this._t("errors.selectDates", this.cfg.calendarSelectionMode === "single" ? "Please select a date." : "Please select dates.")
+					this._t("errors.selectDates", this._isSingleDateMode() ? "Please select a date." : "Please select dates.")
 				);
 				return false;
 			}
@@ -3361,17 +3395,33 @@ class MaradigmaBookingModal {
 			const ds = String(this.state.form.date_start || "").trim();
 			const de = String(this.state.form.date_end || "").trim();
 			const isMultiDay = ds && de && ds !== de;
-			const isSingleMode = this.cfg.calendarSelectionMode === "single";
+			const isSingleMode = this._isSingleDateMode();
 
 			if (isMultiDay) {
 				this.state.form.full_day = true;
 				this.state.form.timeslot_id = null;
 				this.state.form.timeslot = null;
-				return true;
+
+				if (this._areSelectedDatesUnavailable()) {
+					this._showDatesUnavailableError();
+					return false;
+				}
+
+				return this._validateMenus();
 			}
 
 			if (isSingleMode) {
 				this.state.form.date_end = ds;
+			}
+
+			const isModeValid = this._validateBookingMode();
+			if (isModeValid !== null) {
+				return isModeValid && this._validateMenus();
+			}
+
+			if (this._areSelectedDatesUnavailable()) {
+				this._showDatesUnavailableError();
+				return false;
 			}
 
 			const activeRange = this._getActivePriceRangeFromPriceOnBooking();
@@ -3409,7 +3459,7 @@ class MaradigmaBookingModal {
 				}
 			}
 
-			return true;
+			return this._validateMenus();
 		}
 
 		if (step === 2) {
@@ -3436,6 +3486,20 @@ class MaradigmaBookingModal {
 		}
 
 		return true;
+	}
+
+	/** Loads the boat and tries once more if the request fails: without it there is no name, extras or hours. */
+	async _loadBoat({ forceRefresh = false } = {}) {
+		for (const refresh of [forceRefresh, true]) {
+			try {
+				await this._hydrateBoatOnOpen({ forceRefresh: refresh });
+				return true;
+			} catch (e) {
+				console.warn("[Booking] boat request failed:", e?.message || e);
+			}
+		}
+
+		return false;
 	}
 
 	async _hydrateBoatOnOpen({ forceRefresh = false } = {}) {
@@ -3751,6 +3815,15 @@ class MaradigmaBookingModal {
 			return;
 		}
 
+		if (this._getBookingMode() === "tickets" && this._getTicketErrorCode(error)) {
+			const message = this._getTicketErrorText(error);
+			this.state.currentStep = 1;
+			this.render();
+			void this._reloadTicketsAfterConflict(message);
+			this._showErrorAndScroll(message);
+			return;
+		}
+
 		this._showErrorAndScroll(
 			error?.message || this._t("errors.bookingError", "Booking error")
 		);
@@ -3794,6 +3867,10 @@ class MaradigmaBookingModal {
 	_toPublicErrorMessage(message) {
 		const raw = String(message || "").trim();
 		const lower = raw.toLowerCase();
+
+		if (this._getTicketErrorCode(raw)) {
+			return this._getTicketErrorText(raw);
+		}
 
 		const isTechnicalServerError =
 			lower.includes("invalid json response") ||
@@ -4054,9 +4131,9 @@ class MaradigmaBookingModal {
 			labels: {
 				dateRange: "Dates",
 				fullDayCharter: "Full day charter",
-				fullDayCharterHelp: "Select full day if you want the boat for the entire day. Otherwise, choose a half-day schedule.",
+				fullDayCharterHelp: "Select full day if you want the boat for the entire day. Otherwise, choose one of the schedules.",
 				selectTimeslot: "Select a schedule",
-				selectTimeslotHelp: "Choose your preferred half-day schedule for this day charter.",
+				selectTimeslotHelp: "Choose your preferred schedule for this date.",
 				people: "People",
 				firstName: "First name",
 				lastName: "Last name",
@@ -4160,6 +4237,7 @@ class MaradigmaBookingModal {
 				fullDayNotAllowed: "Full day is not available for this date.",
 				emailRequired: "Email is required.",
 				selectDates: "Please select dates.",
+				datesUnavailable: "These dates are not available. Please choose other dates.",
 				mustAcceptTerms: "You must accept terms and conditions.",
 				bookingEndpointMissing: "Booking endpoint not configured.",
 				priceOnBookingError: "Price calculation error",
@@ -4300,6 +4378,16 @@ class MaradigmaBookingModal {
 		return v;
 	}
 
+	/**
+	 * VAT rate to show, or "" when it does not explain the whole amount (several rates).
+	 * The API may derive it from rounded amounts (21.0026), so it is brought back to one decimal.
+	 */
+	_formatVatRate(base, vat, percent) {
+		const rate = Math.round(percent * 10) / 10;
+
+		return rate > 0 && Math.abs((base * rate) / 100 - vat) < 0.05 ? `${rate}%` : "";
+	}
+
 	_getFreeAdditionalLabel() {
 		return this.cfg?.freeAdditionalLabel === "included"
 			? this._t("labels.included", "Included")
@@ -4384,6 +4472,9 @@ class MaradigmaBookingModal {
 				this.globalCfg.restUrlBookingOnline ||
 				this.api.joinUrl(this._wpJsonBase(), "maradigma/v1/booking/online"),
 
+			ticketDeparturesEndpoint: this.api.joinUrl(this._wpJsonBase(), "maradigma/v1/boat/ticket-departures"),
+			ticketQuoteEndpoint: this.api.joinUrl(this._wpJsonBase(), "maradigma/v1/boat/ticket-quote"),
+
 			rentalTermsEndpoint:
 				this.wrapper.getAttribute("data-rental-terms-endpoint") ||
 				this.globalCfg.restUrlRentalTerms ||
@@ -4409,16 +4500,67 @@ class MaradigmaBookingModal {
 		};
 	}
 
-	_applyDefaultDatesOnOpen() {
+	/**
+	 * Needs the boat data: the first date offered has to be a free one.
+	 * While it loads every day looks free, so a date chosen then may be taken.
+	 */
+	_applyDefaultDatesOnOpen(hadDates = false) {
 		const ds = String(this.state.form.date_start || "").trim();
 		const de = String(this.state.form.date_end || "").trim();
-		if (ds && de) return;
+		if (ds && de && (hadDates || !this._hasDisabledDateBetween(ds, de))) return;
 
-		const def = this._computeDefaultDateYmdMadrid();
-		if (!def) return;
+		const first = this._findFirstFreeDate(ds || this._computeDefaultDateYmdMadrid());
 
-		this.state.form.date_start = def;
-		this.state.form.date_end = def;
+		this.state.form.date_start = first;
+		this.state.form.date_end = first;
+	}
+
+	/** First free date from the given one, or "" when the following year is full. */
+	_findFirstFreeDate(fromYmd) {
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fromYmd || ""))) return "";
+
+		const disabledDates = new Set(this._getFlatpickrDisabledDates());
+
+		for (let days = 0; days <= 365; days++) {
+			const date = this._addDays(fromYmd, days);
+			if (!disabledDates.has(date) && !this._areAllTimeSlotsTaken(date)) return date;
+		}
+
+		return "";
+	}
+
+	_hasDisabledDateBetween(ds, de) {
+		return this._getFlatpickrDisabledDates().some((date) => date >= ds && date <= de);
+	}
+
+	_areAllTimeSlotsTaken(ymd) {
+		if (this._isSoldByPartsOfDay(ymd)) return false;
+
+		const timeslots = this._getPriceRangesForDate(ymd)
+			.flatMap((range) => Array.isArray(range.timeslots) ? range.timeslots : []);
+
+		return timeslots.length > 0 && this._getAvailableTimeSlotsForDate(ymd, timeslots).length === 0;
+	}
+
+	/** The API refuses these dates, whatever the schedule chosen. */
+	_areSelectedDatesUnavailable() {
+		const ds = String(this.state.form.date_start || "").trim();
+		const de = String(this.state.form.date_end || "").trim();
+
+		if (this._hasDisabledDateBetween(ds, de)) return true;
+
+		// With schedules, a quote without one is refused as soon as any of them is taken.
+		const activeRange = this._getActivePriceRangeFromPriceOnBooking();
+		const hasTimeslots = Array.isArray(activeRange?.timeslots) && activeRange.timeslots.length > 0;
+
+		return (ds !== de || !hasTimeslots) && this._isQuoteUnavailable(this.state.quote);
+	}
+
+	_showDatesUnavailableError() {
+		this._showFieldErrorAndScroll(
+			'input[data-md-range="date_range_booking"]',
+			this._t("errors.datesUnavailable", "These dates are not available. Please choose other dates.")
+		);
 	}
 
 	_computeDefaultDateYmdMadrid() {
@@ -4592,10 +4734,11 @@ class MaradigmaBookingModal {
 			this._toFloat(this._pick(d, "amounts.vat_percent"), null) ??
 			null;
 
-		const vatPercentLabel =
-			this._pick(d, "amounts.grand_total.formatted.vat_percent") ||
-			this._pick(d, "amounts.service.formatted.vat_percent") ||
-			(vatPercentNumeric != null && vatPercentNumeric > 0 ? `${vatPercentNumeric}%` : null);
+		const vatPercentLabel = grandBaseValue != null && grandVatValue != null && vatPercentNumeric > 0
+			? this._formatVatRate(grandBaseValue, grandVatValue, vatPercentNumeric)
+			: this._pick(d, "amounts.grand_total.formatted.vat_percent") ||
+				this._pick(d, "amounts.service.formatted.vat_percent") ||
+				(vatPercentNumeric > 0 ? `${vatPercentNumeric}%` : null);
 
 		const taxableAmountFormatted =
 			grandBaseValue != null
@@ -4693,6 +4836,8 @@ class MaradigmaBookingModal {
 					x?.names?.additional ||
 					"—";
 
+				const noAmountLabel = this._getMenuPriceLabel(x) || freeAdditionalLabel;
+
 				const priceBaseNum = this._toFloat(this._pick(x, "amounts.base"), 0) || 0;
 				const priceSubtotalNum =
 					this._toFloat(this._pick(x, "amounts.subtotal"), null) ??
@@ -4715,17 +4860,17 @@ class MaradigmaBookingModal {
 
 				const priceBaseFormatted =
 					priceBaseNum <= 0
-						? freeAdditionalLabel
+						? noAmountLabel
 						: priceBaseFormattedRaw || this._formatMoney(priceBaseNum, currency);
 
 				const priceSubtotalFormatted =
 					priceSubtotalNum <= 0
-						? freeAdditionalLabel
+						? noAmountLabel
 						: priceSubtotalFormattedRaw || this._formatMoney(priceSubtotalNum, currency);
 
 				const priceFormatted =
 					priceTotalNum <= 0
-						? freeAdditionalLabel
+						? noAmountLabel
 						: priceTotalFormattedRaw || this._formatMoney(priceTotalNum, currency);
 
 				let badge = "";
@@ -4745,6 +4890,7 @@ class MaradigmaBookingModal {
 					priceSubtotalNum,
 					priceTotalNum,
 					payment: this._toInt(x?.payment, 0),
+					passenger: x?.passenger && typeof x.passenger === "object" ? x.passenger : null,
 					amounts: x?.amounts || {},
 					translations: x?.translations || null,
 				};
@@ -4763,6 +4909,8 @@ class MaradigmaBookingModal {
 					x?.name ||
 					x?.names?.additional ||
 					"—";
+
+				const noAmountLabel = this._getMenuPriceLabel(x) || freeAdditionalLabel;
 
 				const priceBaseNum = this._toFloat(this._pick(x, "amounts.base"), 0) || 0;
 				const priceSubtotalNum =
@@ -4784,17 +4932,17 @@ class MaradigmaBookingModal {
 
 				const priceBaseFormatted =
 					priceBaseNum <= 0
-						? freeAdditionalLabel
+						? noAmountLabel
 						: priceBaseFormattedRaw || this._formatMoney(priceBaseNum, currency);
 
 				const priceSubtotalFormatted =
 					priceSubtotalNum <= 0
-						? freeAdditionalLabel
+						? noAmountLabel
 						: priceSubtotalFormattedRaw || this._formatMoney(priceSubtotalNum, currency);
 
 				const priceFormatted =
 					priceTotalNum <= 0
-						? freeAdditionalLabel
+						? noAmountLabel
 						: priceTotalFormattedRaw || this._formatMoney(priceTotalNum, currency);
 
 				let badge = "";
@@ -4814,6 +4962,7 @@ class MaradigmaBookingModal {
 					priceSubtotalNum,
 					priceTotalNum,
 					payment: this._toInt(x?.payment, 0),
+					passenger: x?.passenger && typeof x.passenger === "object" ? x.passenger : null,
 					amounts: x?.amounts || {},
 					translations: x?.translations || null,
 				};
@@ -4843,6 +4992,7 @@ class MaradigmaBookingModal {
 			prepaymentPercent,
 			additionals,
 			additionalsAvailable,
+			ticketLines: Array.isArray(d?.ticket_lines) ? d.ticket_lines : [],
 			paymentDefaultMethod,
 			hasOnlineCommission,
 			onlineCommissionFormatted,
@@ -5025,9 +5175,8 @@ class MaradigmaBookingModal {
 
 		const serviceAmount = data.now.serviceBaseFormatted;
 
-		const vatLabel = data.vatPercent > 0
-			? `${this._t("labels.vat", "VAT")} (${this._esc(String(data.vatPercent))}%)`
-			: this._t("labels.vat", "VAT");
+		const vatRate = this._formatVatRate(data.now.base, data.now.vat, data.vatPercent);
+		const vatLabel = this._t("labels.vat", "VAT") + (vatRate ? ` (${vatRate})` : "");
 
 		const commissionRow = data.now.commissionBase > 0
 			? `
@@ -5094,9 +5243,8 @@ class MaradigmaBookingModal {
 
 		const serviceAmount = data.later.serviceBaseFormatted;
 
-		const vatLabel = data.vatPercent > 0
-			? `${this._t("labels.vat", "VAT")} (${this._esc(String(data.vatPercent))}%)`
-			: this._t("labels.vat", "VAT");
+		const vatRate = this._formatVatRate(data.later.base, data.later.vat, data.vatPercent);
+		const vatLabel = this._t("labels.vat", "VAT") + (vatRate ? ` (${vatRate})` : "");
 
 		const commissionRow = data.later.commissionTotal > 0
 			? `
@@ -5227,7 +5375,9 @@ class MaradigmaBookingModal {
 				if (optionalType === 1) badge = this._t("labels.mandatory", "Mandatory");
 				else if (optionalType === 3) badge = this._t("labels.included", "Included");
 
-				return { id: idOnGi, idOptionalService, optionalType, name, badge, priceFormatted };
+				const passenger = x?.passenger && typeof x.passenger === "object" ? x.passenger : null;
+
+				return { id: idOnGi, idOptionalService, optionalType, name, badge, priceFormatted, passenger };
 			})
 			.filter((x) => this._toInt(x.id, 0) > 0);
 	}
@@ -5337,7 +5487,7 @@ class MaradigmaBookingModal {
 			unavailability.time_slots.forEach((row) => {
 				const slotId = this._toInt(row?.id_time_slot ?? 0, 0);
 
-				if (slotId <= 0) {
+				if (slotId <= 0 && !this._isSoldByPartsOfDay(row?.date)) {
 					addDate(row?.date);
 				}
 			});
@@ -5477,7 +5627,7 @@ class MaradigmaBookingModal {
 		const label = this._t("labels.fullDayCharter", "Full day charter");
 		const help = this._t(
 			"labels.fullDayCharterHelp",
-			"Select full day if you want the boat for the entire day. Otherwise, choose a half-day schedule."
+			"Select full day if you want the boat for the entire day. Otherwise, choose one of the schedules."
 		);
 
 		const isChecked = checked === true || checked === 1 || checked === "1" || checked === "true";
@@ -5503,7 +5653,7 @@ class MaradigmaBookingModal {
 		const label = this._t("labels.selectTimeslot", "Select a schedule");
 		const help = this._t(
 			"labels.selectTimeslotHelp",
-			"Choose your preferred half-day schedule for this day charter."
+			"Choose your preferred schedule for this date."
 		);
 		const occupiedLabel = this._t("ui.occupied", "Occupied");
 		const current = this.state.form.timeslot_id ? String(this.state.form.timeslot_id) : "";
@@ -5535,6 +5685,7 @@ class MaradigmaBookingModal {
             name="${this._esc(groupName)}"
             value="${this._esc(String(id))}"
             data-md-field="timeslot_id"
+            data-md-focus="timeslot_id:${this._esc(String(id))}"
             aria-label="${this._esc(accessibleLabel)}"
             ${isSelected ? "checked" : ""}
             ${isOccupied ? "disabled" : ""}
@@ -5813,6 +5964,11 @@ class MaradigmaBookingModal {
 			return `${String(m[1]).padStart(2, "0")}:${m[2]}`;
 		};
 
+		if (this._getBookingMode() !== "standard") {
+			const { time_start: start, time_end: end } = this._getPayloadScheduleFields();
+			return start && end ? `${start} - ${end}` : "";
+		}
+
 		const ts = this.state?.form?.timeslot || null;
 		if (ts && ts.start_time && ts.duration) {
 			const range = this._formatTimeslotRange(ts.start_time, ts.duration, { useAmPm: false });
@@ -5872,6 +6028,1650 @@ class MaradigmaBookingModal {
 		return `<span class="md-ico" aria-hidden="true">${raw}</span>`;
 	}
 
+	// ─────────────────────────────────────────────
+	// SHARED HELPERS
+	// ─────────────────────────────────────────────
+
+	_isErrorResponse(res) {
+		return !!res && typeof res === "object" && (
+			String(res.status || "").toLowerCase() === "error" ||
+			res.success === false
+		);
+	}
+
+	/** Replaces a block and gives the keyboard focus back to the same control. */
+	_replaceHtml(el, html, { outer = false } = {}) {
+		if (!el) return;
+
+		const active = document.activeElement;
+		const focusKey = active && typeof el.contains === "function" && el.contains(active)
+			? active.getAttribute?.("data-md-focus") || ""
+			: "";
+
+		if (outer) el.outerHTML = html;
+		else el.innerHTML = html;
+
+		if (!focusKey) return;
+
+		const next = this.stepContainer?.querySelector(`[data-md-focus="${focusKey}"]`);
+		if (next && !next.disabled) next.focus({ preventScroll: true });
+	}
+
+	_refreshSidebarCard() {
+		this._replaceHtml(
+			this.stepContainer?.querySelector("#bookingSideBarCard"),
+			this._renderBookingSidebarCard(),
+			{ outer: true }
+		);
+
+		if (this.state.currentStep === 3) {
+			const label = this.nextBtn?.querySelector("span");
+			if (label) label.textContent = this._getPayButtonText();
+		}
+	}
+
+	_getPayButtonText() {
+		const quote = this._extractSidebarQuoteData();
+		const amount = quote?.payOnlineFormatted || quote?.totalFormatted || "";
+		const text = this._t("ui.confirmAndPay", "Confirm and pay");
+
+		return amount ? `${text} · ${amount}` : text;
+	}
+
+	_refreshScheduleBlock() {
+		this._replaceHtml(
+			this.stepContainer?.querySelector('[data-md-timeslot-wrap="1"]'),
+			this._renderScheduleBlock()
+		);
+
+		const isTickets = this._getBookingMode() === "tickets";
+		this.stepContainer?.querySelectorAll('[data-md-hide-with-tickets="1"]').forEach((el) => {
+			el.classList.toggle("md-d-none", isTickets);
+		});
+	}
+
+	_handleActionClick(action, el) {
+		if (action === "discount-apply") void this._applyDiscountCode();
+		else if (action === "discount-remove") void this._changeDiscountCode("");
+		else if (action === "menu-for-all") this._useMenuForAll(this._toInt(el.getAttribute("data-md-extra"), 0));
+		else if (action === "ticket-date") this._selectSingleDate(String(el.getAttribute("data-md-date") || ""));
+		else if (action === "tickets-retry") void this._refreshTickets({ force: true });
+	}
+
+	_selectSingleDate(ymd) {
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return;
+
+		this.state.form.date_start = ymd;
+		this.state.form.date_end = ymd;
+		this.state.form.full_day = false;
+		this.state.form.timeslot_id = null;
+		this.state.form.timeslot = null;
+
+		const input = this.stepContainer?.querySelector('input[data-md-range="date_range_booking"]');
+		if (input) input.value = ymd;
+
+		try {
+			this._fpStep1?.setDate(this._isSingleDateMode() ? ymd : [ymd, ymd], false);
+			this._fpStep1?.jumpToDate(ymd, false);
+		} catch { }
+
+		this.schedulePriceOnBooking();
+	}
+
+	// ─────────────────────────────────────────────
+	// PRICE REQUESTS
+	// ─────────────────────────────────────────────
+
+	_currentPriceKey() {
+		const form = this.state.form;
+		const boatId = this._toInt(this.cfg.boatId, 0);
+		const payload = this._buildPriceOnBookingPayload(boatId, form.date_start, form.date_end);
+
+		return this._makePriceKey(
+			boatId,
+			form.date_start,
+			form.date_end,
+			JSON.stringify(payload) + "|" + (form.full_day ? "1" : "0")
+		);
+	}
+
+	_cancelPriceRequest() {
+		if (this.priceTimer) clearTimeout(this.priceTimer);
+		this.priceTimer = null;
+		this.lastPriceKeyQueued = "";
+
+		try {
+			this.priceAbort?.abort();
+		} catch { }
+
+		this._clearCalculating();
+	}
+
+	_clearCalculating() {
+		if (this.state.quote && typeof this.state.quote === "object") {
+			delete this.state.quote.is_calculating;
+		}
+	}
+
+	/** A refusal must never pass for a price, whatever its HTTP status. */
+	async _requestPriceQuote(payload, options = {}) {
+		const data = await this.api.postJson(this.cfg.priceOnBookingEndpoint, payload, options);
+
+		if (this._isErrorResponse(data)) {
+			const error = new Error(String(data.message || data.error?.message || this._t("errors.priceOnBookingError", "Price calculation error")));
+			error.isRefusal = true;
+			throw error;
+		}
+
+		return data;
+	}
+
+	/**
+	 * Prices the selection. When the code no longer applies to it (other dates, fewer
+	 * people…), prices it without the code and says so next to the code field.
+	 */
+	async _requestQuoteOrDropDiscount(payload, options = {}) {
+		if (!payload.discount_code) {
+			return this._requestPriceQuote(payload, options);
+		}
+
+		let reason = this._t("errors.discountNotApplied", "This code could not be applied to your booking.");
+
+		try {
+			const data = await this._requestPriceQuote(payload, options);
+			if (this._getQuoteDiscount(data)) return data;
+		} catch (e) {
+			if (!e?.isRefusal && !e?.status) throw e;
+			reason = this._toPublicErrorMessage(e.message);
+		}
+
+		const { discount_code: droppedCode, ...withoutCode } = payload;
+		const data = await this._requestPriceQuote(withoutCode, options);
+
+		if (this.state.form.discount_code === droppedCode) {
+			this.state.form.discount_code = "";
+			this._discountState().error = reason;
+			this._setPromoOpen(true);
+			this._discountState().input = droppedCode;
+		}
+
+		return data;
+	}
+
+	_acceptQuote(data) {
+		this.state.quote = data;
+		this._lastQuoteOk = data;
+		this._syncPaymentDefaultsFromQuote(data);
+		this.lastPriceKeyDone = this._currentPriceKey();
+		this.lastPriceKeyQueued = this.lastPriceKeyDone;
+	}
+
+	// ─────────────────────────────────────────────
+	// DISCOUNT CODE
+	// ─────────────────────────────────────────────
+
+	_discountState() {
+		if (!this.state.discount) {
+			this.state.discount = { input: "", error: "", busy: false };
+		}
+
+		return this.state.discount;
+	}
+
+	_setPromoOpen(isOpen) {
+		if (!this.state.ui) this.state.ui = {};
+		this.state.ui.promoOpen = !!isOpen;
+	}
+
+	_getQuoteDiscount(rawQuote) {
+		const payload = rawQuote?.data && typeof rawQuote.data === "object" ? rawQuote.data : rawQuote;
+		const discount = payload?.discount;
+
+		return discount && typeof discount === "object" && !Array.isArray(discount) && Object.keys(discount).length
+			? discount
+			: null;
+	}
+
+	async _applyDiscountCode() {
+		const discount = this._discountState();
+		if (discount.busy) return;
+
+		const code = String(discount.input || "").trim();
+		if (!code) {
+			discount.error = this._t("errors.enterDiscountCode", "Enter a code.");
+			this._refreshSidebarCard();
+			return;
+		}
+
+		await this._changeDiscountCode(code);
+	}
+
+	async _changeDiscountCode(code) {
+		const discount = this._discountState();
+		const form = this.state.form;
+		if (discount.busy) return;
+
+		if (!form.date_start || !form.date_end) {
+			discount.error = this._t("errors.selectDates", "Please select dates.");
+			this._refreshSidebarCard();
+			return;
+		}
+
+		const previous = form.discount_code || "";
+
+		this._cancelPriceRequest();
+		discount.busy = true;
+		discount.error = "";
+		form.discount_code = code;
+		this._setNavigationBusy(true);
+		this._refreshSidebarCard();
+
+		try {
+			const payload = this._buildPriceOnBookingPayload(this._toInt(this.cfg.boatId, 0), form.date_start, form.date_end);
+			const data = await this._requestPriceQuote(payload);
+
+			if (code && !this._getQuoteDiscount(data)) {
+				throw new Error(this._t("errors.discountNotApplied", "This code could not be applied to your booking."));
+			}
+
+			this._acceptQuote(data);
+			discount.input = "";
+			this._setPromoOpen(false);
+		} catch (e) {
+			form.discount_code = previous;
+			discount.error = this._toPublicErrorMessage(e?.message);
+			this._setPromoOpen(true);
+		} finally {
+			discount.busy = false;
+			this._setNavigationBusy(false);
+		}
+
+		if (this.state.currentStep === 1) {
+			this._setExtrasBusy(false);
+			this.handleBoatPriceOnBooking();
+			this.schedulePriceOnBooking();
+		} else {
+			this._refreshSidebarCard();
+		}
+
+		// The control just used was replaced: leave the keyboard on the one that follows it.
+		const next = discount.error ? "discount-input" : code ? "discount-remove" : "promo-toggle";
+		this.stepContainer?.querySelector(`[data-md-focus="${next}"]`)?.focus({ preventScroll: true });
+	}
+
+	_renderDiscountBlock() {
+		if (!this.cfg.showPromoCode || this._getBookingMode() === "tickets") {
+			return "";
+		}
+
+		const discount = this._discountState();
+		const code = String(this.state.form?.discount_code || "");
+		const errorHtml = discount.error
+			? `<div class="md-side__coupon-error" role="alert">${this._esc(discount.error)}</div>`
+			: "";
+
+		if (code && !discount.busy) {
+			const applied = this._getQuoteDiscount(this.state.quote) || {};
+			const percent = this._toFloat(applied.discount_percent_gi, 0) || 0;
+			const amount = this._toFloat(applied.discount_gi, 0) || 0;
+			const details = [
+				percent > 0 ? `${percent}%` : "",
+				amount > 0 ? `−${this._formatMoney(amount, this._getCurrencyForUi())}` : "",
+			].filter(Boolean).join(" · ");
+
+			return `
+      <div class="md-side__coupon">
+        <div class="md-side__coupon-applied" role="status">
+          <div>
+            <div class="md-side__extra-name">
+              ${this._t("labels.discountApplied", "Discount applied")}: <strong>${this._esc(code)}</strong>
+            </div>
+            <div class="md-side__info">
+              ${details ? `${this._esc(details)} · ` : ""}${this._t("labels.discountIncluded", "already included in the price")}
+            </div>
+          </div>
+          <button
+            type="button"
+            class="md-side__toggle-link md-side__toggle-link--small"
+            data-md-action="discount-remove"
+            data-md-focus="discount-remove">
+            ${this._t("ui.remove", "Remove")}
+          </button>
+        </div>
+        ${errorHtml}
+      </div>
+    `;
+		}
+
+		const isOpen = this.state.ui?.promoOpen === true || discount.busy;
+		const busyAttr = discount.busy ? "disabled" : "";
+		const placeholder = this._t("labels.promoCodePlaceholder", "Enter coupon");
+
+		return `
+      <div class="md-side__coupon">
+        <div class="md-side__coupon-toggle">
+          <button type="button"
+            class="md-side__toggle-link"
+            data-md-toggle="promo-code"
+            data-md-focus="promo-toggle"
+            aria-expanded="${isOpen ? "true" : "false"}">
+            ${this._t("labels.promoCodeTitle", "Add a promotional code")}
+          </button>
+        </div>
+
+        <div class="md-side__coupon-panel"
+            data-md-toggle-panel="promo-code"
+            data-md-open="${isOpen ? "1" : "0"}">
+          <div class="md-row md-row--tight md-side__coupon-form">
+            <div class="md-col md-field">
+              <input
+                type="text"
+                class="md-input"
+                name="promo_code"
+                maxlength="64"
+                value="${this._esc(discount.busy ? code : discount.input)}"
+                placeholder="${placeholder}"
+                aria-label="${placeholder}"
+                autocomplete="off"
+                data-md-discount-input="1"
+                data-md-focus="discount-input"
+                ${busyAttr}
+              >
+            </div>
+
+            <div class="md-col-auto">
+              <button
+                type="button"
+                class="md-btn md-btn--ghost"
+                data-md-action="discount-apply"
+                data-md-focus="discount-apply"
+                ${busyAttr}>
+                ${discount.busy ? this._t("ui.calculating", "Calculating…") : this._t("ui.apply", "Apply")}
+              </button>
+            </div>
+          </div>
+          ${errorHtml}
+        </div>
+      </div>
+    `;
+	}
+
+	// ─────────────────────────────────────────────
+	// EXTRAS CHARGED PER PASSENGER (CATERING, MENUS)
+	// ─────────────────────────────────────────────
+
+	_getPartySize() {
+		if (this._getBookingMode() === "tickets") {
+			return this._toInt(this._ticketState().quote?.pax, 0) || this._countTickets();
+		}
+
+		return Math.max(1, this._toInt(this.state.form?.people, 1));
+	}
+
+	_hasMenus(extra) {
+		return extra?.passenger?.choice_mode === "menu" &&
+			Array.isArray(extra.passenger.options) &&
+			extra.passenger.options.length > 0;
+	}
+
+	/** Price of an extra whose amount depends on menus nobody has chosen yet: it is not free. */
+	_getMenuPriceLabel(extra) {
+		if (!this._hasMenus(extra)) return "";
+
+		const { options, applies_to: appliesTo } = extra.passenger;
+		const prices = options.map((option) => this._toFloat(option?.adult_total, 0) || 0);
+		const lowest = Math.min(...prices);
+		const highest = Math.max(...prices);
+		if (highest <= 0) return "";
+
+		const currency = this._getCurrencyForUi();
+		const price = lowest === highest
+			? this._formatMoney(highest, currency)
+			: `${this._formatMoney(lowest, currency)} – ${this._formatMoney(highest, currency)}`;
+		const hasOtherChildPrice = appliesTo === "adults" ||
+			options.some((option) => this._toFloat(option?.child_total, null) != null);
+
+		return (hasOtherChildPrice
+			? this._t("labels.pricePerAdult", "{price} per adult")
+			: this._t("labels.pricePerPerson", "{price} per person")
+		).replace("{price}", price);
+	}
+
+	_isExtraActive(extra) {
+		return this._toInt(extra?.optionalType, 0) !== 2 ||
+			this.state.form?.additionals_selected?.[extra.id] === true;
+	}
+
+	/** Extras of this booking for which each passenger has to choose a menu. */
+	_getActiveMenuExtras() {
+		if (this._getBookingMode() === "tickets") return [];
+
+		// Until there is a price, the extras are those of the boat: the first request needs the menus too.
+		const rawQuote = this.state.quote?.data || this.state.quote;
+		const rows = Array.isArray(rawQuote?.additionals_available)
+			? this._extractSidebarQuoteData()?.additionalsAvailable || []
+			: this._extractBoatAdditionalsForUI();
+
+		return rows.filter((extra) => extra.idOptionalService > 0 && this._hasMenus(extra) && this._isExtraActive(extra));
+	}
+
+	_getMenuPassengers(extra) {
+		const children = this._getClampedChildrenCount(this.state.form.people);
+		const adults = Math.max(0, this._getPartySize() - children);
+		const list = [];
+
+		for (let i = 1; i <= adults; i++) list.push({ type: "adult", position: i });
+
+		if (extra?.passenger?.applies_to !== "adults") {
+			for (let i = 1; i <= children; i++) list.push({ type: "child", position: i });
+		}
+
+		return list;
+	}
+
+	_getMenuChoice(extra, passenger) {
+		const chosen = this._toInt(
+			this.state.form.passenger_choices?.[extra.idOptionalService]?.[`${passenger.type}:${passenger.position}`],
+			0
+		);
+
+		return extra.passenger.options.some((option) => this._toInt(option?.id, 0) === chosen) ? chosen : 0;
+	}
+
+	_setMenuChoice(idOptionalService, passengerKey, option) {
+		const form = this.state.form;
+		if (!form.passenger_choices) form.passenger_choices = {};
+		if (!form.passenger_choices[idOptionalService]) form.passenger_choices[idOptionalService] = {};
+
+		form.passenger_choices[idOptionalService][passengerKey] = option;
+	}
+
+	_useMenuForAll(idOptionalService) {
+		const extra = this._getActiveMenuExtras().find((row) => row.idOptionalService === idOptionalService);
+		if (!extra) return;
+
+		const passengers = this._getMenuPassengers(extra);
+		const first = passengers.map((passenger) => this._getMenuChoice(extra, passenger)).find(Boolean);
+		if (!first) return;
+
+		passengers.forEach((passenger) => {
+			this._setMenuChoice(idOptionalService, `${passenger.type}:${passenger.position}`, first);
+		});
+
+		this._replaceHtml(
+			this.stepContainer?.querySelector('[data-md-extras-live="1"]'),
+			this._renderExtrasBlock({ ...this._extractSidebarQuoteData(), isCalculating: false })
+		);
+		this.schedulePriceOnBooking();
+	}
+
+	_getPassengerChoicesPayload() {
+		const out = {};
+
+		this._getActiveMenuExtras().forEach((extra) => {
+			const choices = this._getMenuPassengers(extra)
+				.map((passenger) => ({ ...passenger, option: this._getMenuChoice(extra, passenger) }))
+				.filter((choice) => choice.option > 0);
+
+			if (choices.length) out[extra.idOptionalService] = choices;
+		});
+
+		return out;
+	}
+
+	/** Selector of the first menu still to choose, or "" when every passenger has one. */
+	_findMissingMenu() {
+		for (const extra of this._getActiveMenuExtras()) {
+			const missing = this._getMenuPassengers(extra).find((passenger) => !this._getMenuChoice(extra, passenger));
+			if (missing) {
+				return `[data-md-focus="menu:${extra.idOptionalService}:${missing.type}:${missing.position}"]`;
+			}
+		}
+
+		return "";
+	}
+
+	_getPassengerPriceNote(extra) {
+		const passenger = extra?.passenger;
+		if (!passenger || this._hasMenus(extra)) return "";
+
+		const currency = this._getCurrencyForUi();
+		const adult = this._toFloat(passenger.adult_total, 0) || 0;
+		const child = this._toFloat(passenger.child_total, null);
+		if (adult <= 0) return "";
+
+		const parts = child == null && passenger.applies_to !== "adults"
+			? [this._t("labels.pricePerPerson", "{price} per person").replace("{price}", this._formatMoney(adult, currency))]
+			: [this._t("labels.pricePerAdult", "{price} per adult").replace("{price}", this._formatMoney(adult, currency))];
+
+		if (child != null) {
+			parts.push(
+				child > 0
+					? this._t("labels.pricePerChild", "{price} per child").replace("{price}", this._formatMoney(child, currency))
+					: this._t("labels.childrenFree", "children free")
+			);
+		}
+		if (this._toInt(passenger.days, 1) > 1) parts.push(this._t("labels.eachDay", "each day"));
+
+		return parts.join(" · ");
+	}
+
+	_renderPassengerMenus(extra) {
+		const idExtra = extra.idOptionalService;
+		const currency = this._getCurrencyForUi();
+		const passengers = this._getMenuPassengers(extra);
+		const options = extra.passenger.options;
+
+		const selectsHtml = passengers.map((passenger) => {
+			const isChild = passenger.type === "child";
+			const chosen = this._getMenuChoice(extra, passenger);
+			const label = (isChild
+				? this._t("labels.childNumber", "Child {number}")
+				: this._t("labels.adultNumber", "Adult {number}")
+			).replace("{number}", String(passenger.position));
+
+			const optionsHtml = options.map((option) => {
+				const id = this._toInt(option?.id, 0);
+				const price = this._toFloat(isChild ? option?.child_total ?? option?.adult_total : option?.adult_total, 0) || 0;
+				const text = price > 0 ? `${option?.name || ""} · ${this._formatMoney(price, currency)}` : String(option?.name || "");
+
+				return `<option value="${id}" ${id === chosen ? "selected" : ""}>${this._esc(text)}</option>`;
+			}).join("");
+
+			return `
+        <label class="md-field md-menus__passenger">
+          <span class="md-field__label">${this._esc(label)}</span>
+          <select
+            data-md-menu-extra="${idExtra}"
+            data-md-menu-passenger="${passenger.type}:${passenger.position}"
+            data-md-focus="menu:${idExtra}:${passenger.type}:${passenger.position}">
+            <option value="">${this._t("ui.selectMenu", "Select a menu…")}</option>
+            ${optionsHtml}
+          </select>
+        </label>`;
+		}).join("");
+
+		const descriptionsHtml = options
+			.filter((option) => String(option?.description || "").trim() !== "")
+			.map((option) => `<li><strong>${this._esc(option.name)}</strong>: ${this._esc(option.description)}</li>`)
+			.join("");
+
+		return `
+      <div class="md-menus" role="group" aria-label="${this._esc(extra.name)}">
+        <div class="md-menus__head">
+          <span class="md-menus__title">${this._t("labels.menuForEachPassenger", "Menu for each passenger")}</span>
+          ${passengers.length > 1 ? `
+            <button type="button"
+              class="md-side__toggle-link md-side__toggle-link--small"
+              data-md-action="menu-for-all"
+              data-md-extra="${idExtra}"
+              data-md-focus="menu-all:${idExtra}">
+              ${this._t("ui.sameMenuForAll", "Same menu for everyone")}
+            </button>` : ""}
+        </div>
+        ${descriptionsHtml ? `<ul class="md-menus__descriptions">${descriptionsHtml}</ul>` : ""}
+        <div class="md-menus__grid">${selectsHtml}</div>
+      </div>`;
+	}
+
+	// ─────────────────────────────────────────────
+	// WAYS TO BOOK A DATE: BY THE DAY, BY THE HOUR, TICKETS
+	// ─────────────────────────────────────────────
+
+	_getBookingMode() {
+		const mode = this.state?.form?.booking_mode;
+		return mode === "hourly" || mode === "tickets" ? mode : "standard";
+	}
+
+	_isSingleDateMode() {
+		return this.cfg.calendarSelectionMode === "single" || this._isTicketOnlyBoat();
+	}
+
+	_getPriceRanges() {
+		const ranges = this.state?.boat_data?.prices?.range;
+		return ranges && typeof ranges === "object"
+			? Object.values(ranges).filter((range) => range && typeof range === "object")
+			: [];
+	}
+
+	_getPriceRangesForDate(ymd) {
+		return this._getPriceRanges().filter((range) => this._isDateWithinRange(ymd, range.date_start, range.date_end));
+	}
+
+	_isTicketRange(range) {
+		return range?.type_price === "ticketed_departure";
+	}
+
+	_hasHourRates(range) {
+		return !this._isTicketRange(range) && Array.isArray(range?.hour_rates) &&
+			range.hour_rates.some((rate) => this._toInt(rate?.duration_minutes, 0) > 0 && (this._toFloat(rate?.total_price, 0) || 0) > 0);
+	}
+
+	_isTicketOnlyBoat() {
+		const ranges = this._getPriceRanges();
+		return ranges.length > 0 && ranges.every((range) => this._isTicketRange(range));
+	}
+
+	/** Dates sold by the hour or by ticket stay open when only part of the day is taken. */
+	_isSoldByPartsOfDay(ymd) {
+		return this._getPriceRangesForDate(ymd).some((range) => this._isTicketRange(range) || this._hasHourRates(range));
+	}
+
+	_getAvailableBookingModes() {
+		const ds = String(this.state?.form?.date_start || "").trim();
+		const de = String(this.state?.form?.date_end || "").trim();
+
+		if (this._isTicketOnlyBoat()) return ["tickets"];
+		if (!ds || (de && ds !== de)) return ["standard"];
+
+		const ranges = this._getPriceRangesForDate(ds);
+		const hasHours = ranges.some((range) => this._hasHourRates(range));
+		const hasTickets = ranges.some((range) => this._isTicketRange(range));
+		const hasDay = ranges.some((range) => !this._isTicketRange(range) && (
+			(this._toFloat(range.total_price, 0) || 0) > 0 ||
+			(Array.isArray(range.timeslots) && range.timeslots.length > 0)
+		));
+		const isPartlyTaken = this._getUnavailableTimeSlotsForDate(ds)
+			.some((row) => this._toInt(row?.id_time_slot, 0) <= 0);
+
+		const modes = [];
+		if (hasDay && !(isPartlyTaken && (hasHours || hasTickets))) modes.push("standard");
+		if (hasHours) modes.push("hourly");
+		if (hasTickets) modes.push("tickets");
+
+		return modes.length ? modes : ["standard"];
+	}
+
+	_syncBookingMode() {
+		const modes = this._getAvailableBookingModes();
+		if (!modes.includes(this._getBookingMode())) {
+			this._changeBookingMode(modes[0]);
+		}
+
+		if (this._getBookingMode() === "hourly") this._syncHourlySelection();
+
+		return this._getBookingMode();
+	}
+
+	_changeBookingMode(mode) {
+		this._cancelPriceRequest();
+
+		if (this._ticketQuoteTimer) clearTimeout(this._ticketQuoteTimer);
+		this._ticketQuoteId = (this._ticketQuoteId || 0) + 1;
+		if (this.state.tickets?.quoting) {
+			this.state.tickets.quoting = false;
+			this._setNavigationBusy(false);
+		}
+
+		this.state.form.booking_mode = mode;
+		this.state.form.full_day = false;
+		this.state.form.timeslot_id = null;
+		this.state.form.timeslot = null;
+		this.state.quote = null;
+		this._lastQuoteOk = null;
+		this.lastPriceKeyDone = "";
+		this._ticketsReadyFor = "";
+	}
+
+	_renderScheduleBlock() {
+		const mode = this._syncBookingMode();
+		const modesHtml = this._renderBookingModes();
+
+		if (mode === "hourly") return modesHtml + this._renderHourlyBlock();
+		if (mode === "tickets") return modesHtml + this._renderTicketsBlock();
+
+		return modesHtml + this._renderTimeslotSelectorIfNeeded();
+	}
+
+	_getFieldGroupName(name) {
+		const seed = String(this.modal?.id || this.cfg?.boatId || "booking").replace(/[^a-zA-Z0-9_-]/g, "_");
+		return `md_${name}_${seed}`;
+	}
+
+	_renderChoiceCard({ field, value, title, detail = "", status = "", checked = false, disabled = false }) {
+		return `
+        <label class="md-timeslot-card${disabled ? " is-occupied" : ""}">
+          <input
+            class="md-timeslot-card__input"
+            type="radio"
+            name="${this._esc(this._getFieldGroupName(field))}"
+            value="${this._esc(value)}"
+            data-md-field="${field}"
+            data-md-focus="${field}:${this._esc(value)}"
+            ${checked ? "checked" : ""}
+            ${disabled ? "disabled" : ""}
+          >
+          <span class="md-timeslot-card__body">
+            <span class="md-timeslot-card__indicator" aria-hidden="true"></span>
+            <span class="md-timeslot-card__content">
+              <span class="md-timeslot-card__name">${this._esc(title)}</span>
+              ${detail ? `<span class="md-timeslot-card__time">${this._esc(detail)}</span>` : ""}
+            </span>
+            ${status ? `<span class="md-timeslot-card__status">${this._esc(status)}</span>` : ""}
+          </span>
+        </label>`;
+	}
+
+	_renderBookingModes() {
+		const modes = this._getAvailableBookingModes();
+		if (modes.length < 2) return "";
+
+		const titles = {
+			standard: this._t("labels.modeStandard", "Day charter"),
+			hourly: this._t("labels.modeHourly", "By the hour"),
+			tickets: this._t("labels.modeTickets", "Tickets"),
+		};
+		const current = this._getBookingMode();
+
+		return `
+    <fieldset class="md-field md-timeslots md-booking-modes">
+      <legend class="md-timeslots__legend">${this._t("labels.bookingType", "Type of booking")}</legend>
+      <div class="md-timeslots__grid">
+        ${modes.map((mode) => this._renderChoiceCard({
+			field: "booking_mode",
+			value: mode,
+			title: titles[mode],
+			checked: mode === current,
+		})).join("")}
+      </div>
+    </fieldset>`;
+	}
+
+	// ─────────────────────────────────────────────
+	// BY THE HOUR
+	// ─────────────────────────────────────────────
+
+	_hourlyState() {
+		if (!this.state.form.hourly) {
+			this.state.form.hourly = { duration: 0, time_start: "" };
+		}
+
+		return this.state.form.hourly;
+	}
+
+	/**
+	 * Hourly prices of the date for this party, by duration. As in the API, the price
+	 * for the exact number of people wins over the general one (0 people).
+	 */
+	_getHourlyOptions() {
+		const party = this._getPartySize();
+		const byDuration = new Map();
+
+		this._getPriceRangesForDate(this.state.form.date_start)
+			.filter((range) => this._hasHourRates(range))
+			.forEach((range) => {
+				range.hour_rates.forEach((rate) => {
+					const duration = this._toInt(rate?.duration_minutes, 0);
+					const total = this._toFloat(rate?.total_price, 0) || 0;
+					const pax = this._toInt(rate?.pax, 0);
+					if (duration <= 0 || total <= 0 || (pax !== 0 && pax !== party)) return;
+
+					const known = byDuration.get(duration);
+					if (!known || (known.range === range && known.pax === 0 && pax === party)) {
+						byDuration.set(duration, { duration, total, pax, range });
+					}
+				});
+			});
+
+		return [...byDuration.values()].sort((a, b) => a.duration - b.duration);
+	}
+
+	_toMinutes(value) {
+		const match = String(value ?? "").trim().match(/^(\d{1,2}):(\d{2})/);
+		return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+	}
+
+	_toClock(minutes) {
+		return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+	}
+
+	_getMinutesNowMadrid() {
+		const parts = {};
+		new Intl.DateTimeFormat("en-GB", {
+			timeZone: "Europe/Madrid",
+			hour: "2-digit",
+			minute: "2-digit",
+			hourCycle: "h23",
+		}).formatToParts(new Date()).forEach((part) => {
+			parts[part.type] = part.value;
+		});
+
+		return this._toInt(parts.hour, 0) * 60 + this._toInt(parts.minute, 0);
+	}
+
+	_getHourlyStartTimes(option) {
+		if (!option) return [];
+
+		const boat = this.state.boat_data || {};
+		const date = this.state.form.date_start;
+		const opens = this._toMinutes(option.range.delivery_start_time) ?? this._toMinutes(boat.checkin_schedule) ?? 9 * 60;
+		const closes = this._toMinutes(option.range.pickup_end_time) ?? this._toMinutes(boat.checkout_schedule) ?? 20 * 60;
+		const interval = option.range.delivery_interval_time;
+		const step = this._toMinutes(interval) || this._toInt(interval, 0) || 30;
+		const now = date === this._computeTodayYmdMadrid() ? this._getMinutesNowMadrid() : -1;
+		const taken = this._getUnavailableTimeSlotsForDate(date)
+			.map((row) => [this._toMinutes(row?.time_start), this._toMinutes(row?.time_end)])
+			.filter(([start, end]) => start != null && end != null);
+
+		const starts = [];
+		for (let start = opens; start + option.duration <= Math.min(closes, 24 * 60 - 1); start += step) {
+			const end = start + option.duration;
+			const clock = this._toClock(start);
+			const isTaken = taken.some(([from, to]) => start < to && end > from) ||
+				this._refusedStarts?.has(`${date}|${option.duration}|${clock}`);
+
+			if (start > now && !isTaken) starts.push(clock);
+		}
+
+		return starts;
+	}
+
+	_syncHourlySelection() {
+		const hourly = this._hourlyState();
+		const options = this._getHourlyOptions();
+		const option = options.find((row) => row.duration === hourly.duration) || options[0] || null;
+
+		hourly.duration = option?.duration || 0;
+		if (!this._getHourlyStartTimes(option).includes(hourly.time_start)) {
+			hourly.time_start = "";
+		}
+	}
+
+	_getHourlyEndTime() {
+		const { duration, time_start: start } = this._hourlyState();
+		return start && duration ? this._toClock(this._toMinutes(start) + duration) : "";
+	}
+
+	_formatDuration(minutes) {
+		const hours = Math.floor(minutes / 60);
+		const rest = minutes % 60;
+
+		return [hours ? `${hours} h` : "", rest ? `${rest} min` : ""].filter(Boolean).join(" ");
+	}
+
+	_renderHourlyBlock() {
+		const hourly = this._hourlyState();
+		const options = this._getHourlyOptions();
+
+		if (!options.length) {
+			return `<p class="md-hint__box" data-md-field="hourly_start">${this._t("ui.noHourlyPrice", "There is no hourly price for this number of people on this date.")}</p>`;
+		}
+
+		const option = options.find((row) => row.duration === hourly.duration) || options[0];
+		const starts = this._getHourlyStartTimes(option);
+		const currency = this._getCurrencyForUi();
+		const durationId = this._getFieldGroupName("duration");
+		const startId = this._getFieldGroupName("start");
+
+		return `
+    <div class="md-grid md-hourly">
+      <div class="md-col-6 md-field">
+        <label class="md-field__label" for="${durationId}">${this._t("labels.duration", "Duration")}</label>
+        <select id="${durationId}" data-md-field="hourly_duration" data-md-focus="hourly_duration">
+          ${options.map((row) => `<option value="${row.duration}" ${row === option ? "selected" : ""}>${this._esc(`${this._formatDuration(row.duration)} · ${this._formatMoney(row.total, currency)}`)}</option>`).join("")}
+        </select>
+      </div>
+
+      <div class="md-col-6 md-field">
+        <label class="md-field__label" for="${startId}">${this._t("labels.startTime", "Start time")}</label>
+        <select id="${startId}" data-md-field="hourly_start" data-md-focus="hourly_start" ${starts.length ? "" : "disabled"}>
+          <option value="">${starts.length
+				? this._t("ui.selectStartTime", "Select a start time…")
+				: this._t("ui.noStartTimes", "No start times left for this duration")}</option>
+          ${starts.map((start) => `<option value="${start}" ${start === hourly.time_start ? "selected" : ""}>${start} - ${this._toClock(this._toMinutes(start) + option.duration)}</option>`).join("")}
+        </select>
+      </div>
+    </div>`;
+	}
+
+	_handleRefusedStartTime(quote) {
+		const hourly = this._hourlyState();
+		if (!this._refusedStarts) this._refusedStarts = new Set();
+		this._refusedStarts.add(`${this.state.form.date_start}|${hourly.duration}|${hourly.time_start}`);
+		hourly.time_start = "";
+
+		this.state.quote = quote;
+		this._lastQuoteOk = quote;
+		this.handleBoatPriceOnBooking();
+		this._showErrorAndScroll(this._t("errors.startTimeUnavailable", "That start time is no longer available. Please choose another one."));
+		this.schedulePriceOnBooking();
+	}
+
+	// ─────────────────────────────────────────────
+	// TICKETS
+	// ─────────────────────────────────────────────
+
+	_ticketState() {
+		if (!this.state.tickets) {
+			this.state.tickets = {
+				from: "",
+				to: "",
+				departures: [],
+				loading: false,
+				quoting: false,
+				error: "",
+				quote: null,
+				quoteSignature: "",
+				idempotency: { signature: "", key: "" },
+			};
+		}
+		if (!this.state.form.tickets) {
+			this.state.form.tickets = { departure: "", quantities: {} };
+		}
+
+		return this.state.tickets;
+	}
+
+	_addDays(ymd, days) {
+		const [year, month, day] = ymd.split("-").map(Number);
+		return this._toYmd(new Date(year, month - 1, day + days));
+	}
+
+	_getDepartureKey(departure) {
+		return [
+			departure?.service_date,
+			this._toInt(departure?.id_departure_template, 0),
+			this._toInt(departure?.id_occurrence, 0),
+		].join("_");
+	}
+
+	_isDepartureOpen(departure) {
+		const status = String(departure?.occurrence_status || "open").toLowerCase();
+		const started = departure?.service_date === this._computeTodayYmdMadrid() &&
+			(this._toMinutes(departure?.time_start) ?? 0) <= this._getMinutesNowMadrid();
+
+		return status === "open" && !started && departure?.is_full !== true &&
+			this._toInt(departure?.available_units, 0) > 0 &&
+			Array.isArray(departure?.ticket_types) && departure.ticket_types.length > 0;
+	}
+
+	_getSelectedDeparture() {
+		const tickets = this._ticketState();
+		const key = this.state.form.tickets.departure;
+
+		return key ? tickets.departures.find((departure) => this._getDepartureKey(departure) === key) || null : null;
+	}
+
+	_isGroupDeparture(departure) {
+		return departure?.configured_pricing_mode === "group" || departure?.capacity_kind === "groups";
+	}
+
+	_countTickets() {
+		return Object.values(this.state.form?.tickets?.quantities || {})
+			.reduce((sum, quantity) => sum + this._toInt(quantity, 0), 0);
+	}
+
+	/** Loads the departures of the date and the following two months. */
+	async _refreshTickets({ force = false } = {}) {
+		const tickets = this._ticketState();
+		const form = this.state.form;
+		const date = String(form.date_start || "").trim();
+		const readyKey = `${this.cfg.boatId}|${date}`;
+
+		if (!date || (!force && this._ticketsReadyFor === readyKey)) return;
+		this._ticketsReadyFor = readyKey;
+
+		if (force || !tickets.from || date < tickets.from || date > tickets.to) {
+			tickets.loading = true;
+			tickets.error = "";
+			this._refreshTicketStep();
+
+			const requestId = this._ticketLoadId = (this._ticketLoadId || 0) + 1;
+			const to = this._addDays(date, 62);
+
+			try {
+				const query = new URLSearchParams({
+					boat_id: String(this.cfg.boatId),
+					id_group: String(this._toInt(this.state.boat_data?.id_group, 0)),
+					date_start: date,
+					date_end: to,
+					language: String(this.cfg.lang || ""),
+				});
+				const url = this.cfg.ticketDeparturesEndpoint;
+				const res = await this.api.getJson(url + (url.includes("?") ? "&" : "?") + query.toString(), { cache: "no-store" });
+				if (requestId !== this._ticketLoadId) return;
+				if (this._isErrorResponse(res)) throw new Error(res.error?.code || "");
+
+				tickets.departures = Array.isArray(res?.data?.departures) ? res.data.departures : [];
+				tickets.from = date;
+				tickets.to = to;
+			} catch (e) {
+				if (requestId !== this._ticketLoadId) return;
+				tickets.departures = [];
+				tickets.from = "";
+				tickets.to = "";
+				tickets.error = this._getTicketErrorText(e);
+			} finally {
+				if (requestId === this._ticketLoadId) tickets.loading = false;
+			}
+		}
+
+		if (this._getBookingMode() !== "tickets") return;
+
+		const open = tickets.departures.filter((departure) => departure.service_date === date && this._isDepartureOpen(departure));
+		if (!open.some((departure) => this._getDepartureKey(departure) === form.tickets.departure)) {
+			this._selectDeparture(open.length === 1 ? this._getDepartureKey(open[0]) : "");
+		}
+
+		this._refreshTicketStep();
+		this._scheduleTicketQuote({ force });
+	}
+
+	_selectDeparture(key) {
+		this.state.form.tickets = { departure: key, quantities: {} };
+		this._ticketState().quote = null;
+		this._ticketState().quoteSignature = "";
+		this.state.quote = null;
+	}
+
+	_refreshTicketStep() {
+		if (this.state.currentStep !== 1) return;
+
+		this._refreshScheduleBlock();
+		this._refreshSidebarCard();
+	}
+
+	_getTicketLines() {
+		const departure = this._getSelectedDeparture();
+		if (!departure) return [];
+
+		const isGroup = this._isGroupDeparture(departure);
+		const quantities = this.state.form.tickets.quantities;
+
+		return departure.ticket_types
+			.map((type) => {
+				const id = this._toInt(type?.id, 0);
+				const quantity = this._toInt(quantities[id], 0);
+				if (id <= 0 || quantity <= 0) return null;
+
+				return isGroup
+					? { id_ticket_type: id, quantity: 1, participants: quantity }
+					: { id_ticket_type: id, quantity };
+			})
+			.filter(Boolean);
+	}
+
+	_getTicketSelection() {
+		const departure = this._getSelectedDeparture();
+		const lines = this._getTicketLines();
+		if (!departure || !lines.length) return null;
+
+		const tickets = this._ticketState();
+		const idOccurrence = this._toInt(departure.id_occurrence, 0);
+		const selection = {
+			id_group: this._toInt(departure.id_group ?? this.state.boat_data?.id_group, 0),
+			id_group_item: this._toInt(departure.id_group_item ?? this.cfg.boatId, 0),
+			id_departure_template: this._toInt(departure.id_departure_template, 0),
+			...(idOccurrence ? { id_occurrence: idOccurrence } : {}),
+			service_date: departure.service_date,
+			currency: String(departure.ticket_types[0]?.currency || "EUR"),
+			lines,
+		};
+		const signature = JSON.stringify(selection);
+
+		// A repeated request for the same tickets must not hold the places twice.
+		if (tickets.idempotency.signature !== signature) {
+			tickets.idempotency = { signature, key: this._createIdempotencyKey() };
+		}
+
+		return {
+			...selection,
+			occurrence_version: this._toInt(
+				tickets.quoteSignature === signature ? tickets.quote?.occurrence_version : departure.occurrence_version,
+				0
+			),
+			idempotency_key: tickets.idempotency.key,
+		};
+	}
+
+	_createIdempotencyKey() {
+		const bytes = new Uint8Array(16);
+		window.crypto.getRandomValues(bytes);
+
+		return "wp-" + Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+	}
+
+	_hasCurrentTicketQuote() {
+		const tickets = this._ticketState();
+		return !!this._getTicketSelection() && !!tickets.quote && tickets.quoteSignature === tickets.idempotency.signature;
+	}
+
+	_scheduleTicketQuote({ force = false } = {}) {
+		const tickets = this._ticketState();
+		const selection = this._getTicketSelection();
+
+		if (this._ticketQuoteTimer) clearTimeout(this._ticketQuoteTimer);
+		this._ticketQuoteId = (this._ticketQuoteId || 0) + 1;
+
+		if (!selection) {
+			tickets.quote = null;
+			tickets.quoteSignature = "";
+			tickets.quoting = false;
+			this.state.quote = null;
+			this._setNavigationBusy(false);
+			this._refreshSidebarCard();
+			return;
+		}
+
+		if (!force && this._hasCurrentTicketQuote()) {
+			this.state.quote = this._ticketQuoteAsPrice(tickets.quote);
+			tickets.quoting = false;
+			this._setNavigationBusy(false);
+			this._refreshSidebarCard();
+			return;
+		}
+
+		tickets.quoting = true;
+		this._setNavigationBusy(true);
+		const requestId = this._ticketQuoteId;
+		this._ticketQuoteTimer = setTimeout(() => void this._quoteTickets(selection, tickets.idempotency.signature, requestId), 250);
+	}
+
+	async _quoteTickets(selection, signature, requestId) {
+		const tickets = this._ticketState();
+		let isStale = false;
+
+		try {
+			const res = await this.api.postJson(this.cfg.ticketQuoteEndpoint, {
+				language: String(this.cfg.lang || ""),
+				ticket_selection: selection,
+			});
+			if (requestId !== this._ticketQuoteId) return;
+			if (this._isErrorResponse(res) || !res?.data) throw new Error(res?.error?.code || "");
+
+			tickets.quote = res.data;
+			tickets.quoteSignature = signature;
+			tickets.error = res.data.can_fulfill === false
+				? this._t("errors.ticketsNotEnough", "There are not enough places left on this departure.")
+				: "";
+			this.state.quote = this._ticketQuoteAsPrice(res.data);
+		} catch (e) {
+			if (requestId !== this._ticketQuoteId) return;
+			tickets.quote = null;
+			tickets.quoteSignature = "";
+			tickets.error = this._getTicketErrorText(e);
+			this.state.quote = null;
+			isStale = e?.status === 409 || e?.status === 404;
+		} finally {
+			if (requestId === this._ticketQuoteId) {
+				tickets.quoting = false;
+				this._setNavigationBusy(false);
+			}
+		}
+
+		if (isStale) {
+			await this._reloadTicketsAfterConflict(tickets.error);
+			return;
+		}
+
+		this._refreshTicketStep();
+	}
+
+	/** Places or times changed on the server: shows the current ones and why the choice was lost. */
+	async _reloadTicketsAfterConflict(message) {
+		this._ticketState();
+		this.state.form.tickets.quantities = {};
+		await this._refreshTickets({ force: true });
+
+		this._ticketState().error = message;
+		this._refreshTicketStep();
+	}
+
+	/** Gives the ticket total the shape of a boat price, so the summary shows both alike. */
+	_ticketQuoteAsPrice(quote) {
+		const currency = String(quote?.currency || "EUR");
+		const amounts = (subtotal, vat, total, percent) => ({
+			base: subtotal,
+			vat,
+			total,
+			vat_percent: percent,
+			formatted: {
+				base: this._formatMoney(subtotal, currency),
+				vat: this._formatMoney(vat, currency),
+				total: this._formatMoney(total, currency),
+			},
+		});
+		const read = (source, baseKey) => amounts(
+			this._toFloat(source?.[baseKey], 0),
+			this._toFloat(source?.vat, 0),
+			this._toFloat(source?.total, 0),
+			this._toFloat(source?.vat_percent, 0)
+		);
+		const tickets = read(quote?.totals, "subtotal");
+
+		// What will be charged: the tickets plus the mandatory extras sold with them.
+		const booking = quote?.booking_totals;
+		const total = booking ? read(booking.total, "base") : tickets;
+		const now = booking ? read(booking.now, "base") : tickets;
+		const later = booking ? read(booking.later, "base") : amounts(0, 0, 0, 0);
+		const percentNow = total.total > 0 ? Math.round((now.total / total.total) * 10000) / 100 : 100;
+		const extras = total.total - tickets.total >= 0.01 ? [{
+			name: this._getTicketExtrasName(),
+			priceFormatted: this._formatMoney(total.base - tickets.base, currency),
+		}] : [];
+
+		return {
+			status: "success",
+			data: {
+				currency,
+				amounts: { service: total, grand_total: total },
+				prepayment: { percent: percentNow, pending_percent: 100 - percentNow, due_now: now, due_later: later },
+				additionals: [],
+				additionals_available: [],
+				ticket_lines: (Array.isArray(quote?.lines) ? quote.lines : []).map((line) => ({
+					name: line?.participants
+						? `${line.name} (${this._formatPassengers(line.participants)})`
+						: `${this._toInt(line?.quantity, 1)} × ${line?.name || ""}`,
+					priceFormatted: this._formatMoney(line?.line_subtotal, currency),
+				})).concat(extras),
+			},
+		};
+	}
+
+	/** The API adds up the extras without naming them: the name is only certain when there is one. */
+	_getTicketExtrasName() {
+		const mandatory = this._extractBoatAdditionalsForUI().filter((extra) => extra.optionalType === 1);
+
+		return mandatory.length === 1 ? mandatory[0].name : this._t("labels.extras", "Extras");
+	}
+
+	_getTicketErrorCode(error) {
+		const candidates = [error?.data?.error?.code, error?.data?.message, error?.message, typeof error === "string" ? error : ""];
+		return candidates.map((value) => String(value || "").trim()).find((value) => /^ticket_[a-z_]+$/.test(value)) || "";
+	}
+
+	_getTicketErrorText(error) {
+		const code = this._getTicketErrorCode(error);
+
+		if (!code || code === "ticket_availability_failed" || code === "ticket_quote_failed") {
+			return this._t("errors.temporaryUnavailable", "We cannot process your request right now. Please try again later.");
+		}
+		if (code === "ticket_capacity_insufficient") {
+			return this._t("errors.ticketsNotEnough", "There are not enough places left on this departure.");
+		}
+		if (["ticket_departure_started", "ticket_departure_inside_notice", "ticket_service_date_past"].includes(code)) {
+			return this._t("errors.ticketDepartureClosed", "This departure no longer accepts online bookings. Please choose another one.");
+		}
+		if (code === "ticket_occurrence_rescheduled" || code.includes("version")) {
+			return this._t("errors.ticketDepartureChanged", "This departure has changed. Please check the time and choose it again.");
+		}
+
+		return this._t("errors.ticketsUnavailable", "These tickets cannot be booked online right now. Please choose another departure.");
+	}
+
+	_getTicketQuantityOptions(departure, type) {
+		const id = this._toInt(type?.id, 0);
+		const quantities = this.state.form.tickets.quantities;
+		const isGroup = this._isGroupDeparture(departure);
+		const min = Math.max(1, this._toInt(type?.min_quantity, 1));
+		const configuredMax = this._toInt(type?.max_quantity, 0);
+		let max = configuredMax > 0 ? configuredMax : 50;
+
+		if (isGroup) {
+			max = Math.min(max, this._toInt(this.state.boat_capacity, 0) || max);
+		} else {
+			const usedByOthers = departure.ticket_types.reduce((sum, other) => {
+				const otherId = this._toInt(other?.id, 0);
+				return otherId === id ? sum : sum + this._toInt(quantities[otherId], 0) * this._toInt(other?.capacity_units, 1);
+			}, 0);
+			const units = this._toInt(type?.capacity_units, 1);
+			const free = this._toInt(departure.available_units, 0) - usedByOthers;
+			if (units > 0) max = Math.min(max, Math.floor(free / units));
+		}
+
+		const options = [];
+		for (let quantity = min; quantity <= max; quantity++) options.push(quantity);
+
+		return options;
+	}
+
+	_setTicketQuantity(idType, quantity) {
+		const departure = this._getSelectedDeparture();
+		if (!departure) return;
+
+		// The API sells one group per booking.
+		const quantities = this._isGroupDeparture(departure) ? {} : { ...this.state.form.tickets.quantities };
+		quantities[idType] = quantity;
+		this.state.form.tickets.quantities = quantities;
+		this._ticketState().error = "";
+
+		this._scheduleTicketQuote();
+		this._refreshTicketStep();
+	}
+
+	_renderTicketTypes(departure) {
+		const isGroup = this._isGroupDeparture(departure);
+		const quantities = this.state.form.tickets.quantities;
+
+		const rowsHtml = departure.ticket_types.map((type) => {
+			const id = this._toInt(type?.id, 0);
+			if (!id) return "";
+
+			const ageMin = this._toInt(type?.age_min, -1);
+			const ageMax = this._toInt(type?.age_max, -1);
+			const age = ageMin > 0 && ageMax > 0
+				? this._t("labels.ageBetween", "{min} to {max} years").replace("{min}", String(ageMin)).replace("{max}", String(ageMax))
+				: ageMax > 0
+					? this._t("labels.ageUpTo", "Up to {max} years").replace("{max}", String(ageMax))
+					: ageMin > 0
+						? this._t("labels.ageFrom", "From {min} years").replace("{min}", String(ageMin))
+						: "";
+			const current = this._toInt(quantities[id], 0);
+			const options = this._getTicketQuantityOptions(departure, type);
+			const name = String(type?.name || type?.ticket_type || "");
+
+			return `
+        <label class="md-extras__item md-ticket-type">
+          <span class="md-extras__item-main">
+            <span class="md-extras__item-name">${this._esc(name)}</span>
+            ${age ? `<span class="md-muted md-ticket-type__age">${this._esc(age)}</span>` : ""}
+          </span>
+          <span class="md-extras__item-side md-ticket-type__side">
+            <span class="md-extras__item-price">${this._esc(this._formatMoney(type?.unit_total, type?.currency || "EUR"))}</span>
+            <select
+              data-md-ticket-type="${id}"
+              data-md-focus="ticket:${id}"
+              aria-label="${this._esc(`${name}: ${isGroup ? this._t("labels.participants", "Participants") : this._t("labels.quantity", "Quantity")}`)}"
+              ${options.length ? "" : "disabled"}>
+              <option value="0">0</option>
+              ${options.map((quantity) => `<option value="${quantity}" ${quantity === current ? "selected" : ""}>${quantity}</option>`).join("")}
+            </select>
+          </span>
+        </label>`;
+		}).join("");
+
+		return `
+      <div class="md-field md-ticket-types">
+        <div class="md-timeslots__legend">${isGroup
+				? this._t("labels.chooseGroup", "Choose your group and number of participants")
+				: this._t("labels.chooseTickets", "Choose your tickets")}</div>
+        <div class="md-extras__list" data-md-ticket-types="1">${rowsHtml}</div>
+      </div>`;
+	}
+
+	_renderTicketsBlock() {
+		const tickets = this._ticketState();
+		const date = String(this.state.form.date_start || "").trim();
+
+		if (tickets.loading) {
+			return `<div class="md-hint__box" role="status">${this._t("ui.loadingDepartures", "Loading departures…")}</div>`;
+		}
+
+		const errorHtml = tickets.error
+			? `<div class="md-hint__box md-tickets__error" role="alert">${this._esc(tickets.error)}</div>`
+			: "";
+
+		if (tickets.error && !tickets.departures.length) {
+			return `${errorHtml}
+      <button type="button" class="md-side__toggle-link" data-md-action="tickets-retry">${this._t("ui.tryAgain", "Try again")}</button>`;
+		}
+
+		const onDate = tickets.departures.filter((departure) => departure.service_date === date);
+
+		if (!onDate.some((departure) => this._isDepartureOpen(departure))) {
+			const nextDates = [...new Set(
+				tickets.departures
+					.filter((departure) => departure.service_date > date && this._isDepartureOpen(departure))
+					.map((departure) => departure.service_date)
+			)].sort().slice(0, 6);
+
+			return `
+      <div class="md-field md-tickets" data-md-ticket-departures="1">
+        <p class="md-hint__box">${this._t("ui.noDepartures", "There are no departures with free places on this date.")}</p>
+        ${nextDates.length ? `
+          <div class="md-timeslots__legend">${this._t("labels.nextDepartures", "Next dates with departures")}</div>
+          <div class="md-tickets__dates">
+            ${nextDates.map((ymd) => `
+              <button type="button" class="md-btn md-btn--ghost" data-md-action="ticket-date" data-md-date="${this._esc(ymd)}">
+                ${this._esc(this._formatDateHumanLong(ymd))}
+              </button>`).join("")}
+          </div>` : ""}
+      </div>`;
+		}
+
+		const selected = this._getSelectedDeparture();
+		const cardsHtml = onDate.map((departure) => {
+			const isOpen = this._isDepartureOpen(departure);
+			const free = this._toInt(departure.available_units, 0);
+			const places = (this._isGroupDeparture(departure)
+				? this._t("ui.groupsLeft", "Groups available: {count}")
+				: this._t("ui.placesLeft", "Places available: {count}")
+			).replace("{count}", String(free));
+
+			return this._renderChoiceCard({
+				field: "ticket_departure",
+				value: this._getDepartureKey(departure),
+				title: [departure.time_start, departure.time_end].filter(Boolean).join(" - "),
+				detail: isOpen ? places : "",
+				status: isOpen ? "" : this._t("ui.soldOut", "Not available"),
+				checked: departure === selected,
+				disabled: !isOpen,
+			});
+		}).join("");
+
+		return `
+    <fieldset class="md-field md-timeslots">
+      <legend class="md-timeslots__legend">${this._t("labels.chooseDeparture", "Choose a departure")}</legend>
+      <div class="md-timeslots__grid" data-md-ticket-departures="1">${cardsHtml}</div>
+    </fieldset>
+    ${selected ? this._renderTicketTypes(selected) : ""}
+    ${errorHtml}`;
+	}
+
+	/** Checks the choices of the current way of booking. Null when the day rules apply. */
+	_validateBookingMode() {
+		const mode = this._getBookingMode();
+
+		if (mode === "hourly") {
+			this._syncHourlySelection();
+			if (this._hourlyState().duration && this._hourlyState().time_start) return true;
+
+			this._showFieldErrorAndScroll('[data-md-field="hourly_start"]', this._t("errors.selectStartTime", "Please choose a start time."));
+			return false;
+		}
+
+		if (mode === "tickets") {
+			if (!this._getSelectedDeparture()) {
+				this._showFieldErrorAndScroll('[data-md-ticket-departures="1"]', this._t("errors.selectDeparture", "Please choose a departure."));
+				return false;
+			}
+			if (!this._getTicketLines().length) {
+				this._showFieldErrorAndScroll('[data-md-ticket-types="1"]', this._t("errors.selectTickets", "Please choose at least one ticket."));
+				return false;
+			}
+			if (!this._hasCurrentTicketQuote() || this._ticketState().quote.can_fulfill === false) {
+				this._showErrorAndScroll(this._ticketState().error || this._t("errors.ticketsUnavailable", "These tickets cannot be booked online right now. Please choose another departure."));
+				return false;
+			}
+			return true;
+		}
+
+		return null;
+	}
+
+	_validateMenus() {
+		const missing = this._findMissingMenu();
+		if (!missing) return true;
+
+		this._showFieldErrorAndScroll(missing, this._t("errors.chooseMenus", "Please choose a menu for each passenger."));
+		return false;
+	}
+
+	// ─────────────────────────────────────────────
+	// BOOKING REQUEST AND RETURN FROM PAYMENT
+	// ─────────────────────────────────────────────
+
+	/** Fields of the booking request that depend on how the date is booked. */
+	_getBookingModeFields() {
+		const form = this.state.form;
+
+		if (this._getBookingMode() === "tickets") {
+			const quote = this._ticketState().quote;
+
+			return {
+				reservation_type: "ticketed_departure",
+				ticket_selection: this._getTicketSelection(),
+				id_time_slot: null,
+				pax: String(this._getPartySize()),
+				pax_children: String(this._toInt(quote?.pax_children, 0)),
+				selected_id_additional_services: [],
+			};
+		}
+
+		const choices = this._getPassengerChoicesPayload();
+
+		return {
+			...(form.discount_code ? { discount_code: form.discount_code } : {}),
+			...(Object.keys(choices).length ? { passenger_choices: choices } : {}),
+			...(this._getBookingMode() === "hourly"
+				? { reservation_type: "hourly", duration_minutes: this._hourlyState().duration }
+				: {}),
+		};
+	}
+
+	/** Identifies what is being booked, to tell whether a payment cart still matches it. */
+	_getSelectionSignature(payload) {
+		const ticket = payload.ticket_selection;
+
+		return JSON.stringify([
+			payload.id_group_item,
+			payload.date_start,
+			payload.date_end,
+			payload.time_start,
+			payload.time_end,
+			payload.id_time_slot,
+			payload.pax,
+			payload.pax_children,
+			payload.selected_id_additional_services,
+			payload.reservation_type || "",
+			payload.duration_minutes || 0,
+			payload.discount_code || "",
+			payload.passenger_choices || {},
+			ticket ? [ticket.id_departure_template, ticket.service_date, ticket.lines] : null,
+		]);
+	}
+
+	_rememberCart(uuid, payload) {
+		this.state.uuid_shop_cart = String(uuid);
+		this.state.cartSignature = this._getSelectionSignature(payload);
+
+		try {
+			localStorage.setItem("md_uuid_shop_cart", String(uuid));
+		} catch { }
+	}
+
+	/**
+	 * Keeps the choices that the cart does not return while the customer pays on the
+	 * bank's page. Holds no personal data and lasts as long as the tab.
+	 */
+	_saveSelectionDraft(uuid) {
+		const form = this.state.form;
+		const tickets = this._ticketState();
+
+		try {
+			window.sessionStorage.setItem(`md_booking_draft_${uuid}`, JSON.stringify({
+				booking_mode: this._getBookingMode(),
+				discount_code: form.discount_code || "",
+				passenger_choices: form.passenger_choices || {},
+				hourly: form.hourly || null,
+				tickets: this._getBookingMode() === "tickets"
+					? {
+						form: form.tickets,
+						departure: this._getSelectedDeparture(),
+						quote: tickets.quote,
+						quoteSignature: tickets.quoteSignature,
+						idempotency: tickets.idempotency,
+					}
+					: null,
+			}));
+		} catch { }
+	}
+
+	_restoreSelectionDraft(uuid, cartBooking, shopCart) {
+		const form = this.state.form;
+		let draft = null;
+
+		try {
+			draft = JSON.parse(window.sessionStorage.getItem(`md_booking_draft_${uuid}`) || "null");
+		} catch { }
+
+		if (draft && typeof draft === "object") {
+			form.booking_mode = draft.booking_mode;
+			form.discount_code = String(draft.discount_code || "");
+			form.passenger_choices = draft.passenger_choices || {};
+			form.hourly = draft.hourly || undefined;
+
+			if (draft.tickets) {
+				const tickets = this._ticketState();
+				form.tickets = draft.tickets.form;
+				tickets.departures = [draft.tickets.departure].filter(Boolean);
+				tickets.quote = draft.tickets.quote;
+				tickets.quoteSignature = draft.tickets.quoteSignature;
+				tickets.idempotency = draft.tickets.idempotency;
+			}
+			return;
+		}
+
+		// Another browser or a closed tab: only what the cart itself says.
+		const type = cartBooking?.reservation_type_code || cartBooking?.reservation_type || "";
+		const start = this._normalizeClockTime(shopCart?.time_start);
+		const duration = this._toInt(cartBooking?.duration_minutes, 0);
+
+		form.passenger_choices = {};
+		Object.entries(cartBooking?.passenger_choices || {}).forEach(([idExtra, choices]) => {
+			(Array.isArray(choices) ? choices : []).forEach((choice) => {
+				this._setMenuChoice(this._toInt(idExtra, 0), `${choice?.type}:${this._toInt(choice?.position, 0)}`, this._toInt(choice?.option, 0));
+			});
+		});
+
+		if (type === "ticketed_departure") form.booking_mode = "tickets";
+		else if (type === "hourly" && start && duration > 0) {
+			form.booking_mode = "hourly";
+			form.hourly = { duration, time_start: start };
+		}
+	}
+
+	/** Prices a booking recovered from its payment cart. */
+	async _requoteRestoredBooking({ paid = false } = {}) {
+		const form = this.state.form;
+
+		if (this._getBookingMode() === "tickets") {
+			const quote = this._ticketState().quote;
+			if (quote) this.state.quote = this._ticketQuoteAsPrice(quote);
+		} else if (form.date_start && form.date_end && this._toInt(this.cfg.boatId, 0) > 0) {
+			try {
+				const payload = this._buildPriceOnBookingPayload(this._toInt(this.cfg.boatId, 0), form.date_start, form.date_end);
+
+				// After paying, a used-up code must not change the price already charged.
+				const data = paid
+					? await this._requestPriceQuote(payload)
+					: await this._requestQuoteOrDropDiscount(payload);
+
+				this.state.quote = data;
+				this._lastQuoteOk = data;
+				this._syncPaymentDefaultsFromQuote(data);
+
+				const slots = this._getActivePriceRangeFromPriceOnBooking()?.timeslots;
+				if (form.timeslot_id && Array.isArray(slots)) {
+					form.timeslot = slots.find((slot) => String(slot?.id) === String(form.timeslot_id)) || null;
+				}
+			} catch { }
+		}
+
+		// The code stopped working: the cart still has the old price, so ask for a new one.
+		if (this._discountState().error) {
+			this.state.uuid_shop_cart = "";
+			return;
+		}
+
+		// The payment result must be shown even if this comparison cannot be prepared.
+		try {
+			this.state.cartSignature = this._getSelectionSignature(this._buildBookingOnlinePayload(3, ""));
+		} catch {
+			this.state.cartSignature = "";
+		}
+	}
+
 	static boot(selector = ".md-booking") {
 		if (!window.__MD_BOOKING_GLOBAL_OPEN_BOUND__) {
 			window.__MD_BOOKING_GLOBAL_OPEN_BOUND__ = true;
@@ -5879,13 +7679,14 @@ class MaradigmaBookingModal {
 			document.addEventListener(
 				"click",
 				(e) => {
-					const openBtn = e?.target?.closest?.("[data-md-open]");
+					// Collapsible panels inside the modal also use data-md-open, for their state.
+					const openBtn = e?.target?.closest?.("[data-md-open]:not([data-md-toggle-panel])");
 					if (!openBtn) {
 						return;
 					}
 
 					const wrapper = openBtn.closest(".md-booking");
-					if (!wrapper) {
+					if (!wrapper || wrapper.getAttribute("data-md-modal-portal") === "body") {
 						return;
 					}
 

@@ -552,7 +552,7 @@ final class MetaManager
     /**
      * Persists boat binding meta box.
      */
-    public static function saveBoatBindingMetaBox(int $postId, \WP_Post $post = null): void
+    public static function saveBoatBindingMetaBox(int $postId, ?\WP_Post $post = null): void
     {
         $nonce = isset($_POST['maradigma_boat_binding_nonce'])
             ? sanitize_text_field((string) wp_unslash($_POST['maradigma_boat_binding_nonce']))

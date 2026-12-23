@@ -1080,6 +1080,7 @@ ul.tight li{
 
 <h4>[maradigma_boat_booking]</h4>
 <p>Render the booking CTA and booking modal.</p>
+<p>The modal offers what the boat has configured in Maradigma for the chosen date: day charter, by the hour or tickets, with its extras and a menu for each passenger when an extra has menus. There is nothing to set up in the shortcode.</p>
 <div class="table-wrap">
 <table class="tbl">
 <thead><tr><th>Attribute</th><th>Default</th><th>Type</th><th>Description</th></tr></thead>
@@ -1092,7 +1093,7 @@ ul.tight li{
 <tr><td><code>calendar_months</code></td><td><code>1</code></td><td>1|2</td><td>Number of months visible in the modal calendar. Forced to 1 when <code>calendar_display="inline"</code>.</td></tr>
 <tr><td><code>calendar_selection_mode</code></td><td><code>range</code></td><td>range|single</td><td>Range or single-day selection.</td></tr>
 <tr><td><code>show_schedule_text</code></td><td><code>1</code></td><td>0|1|bool-like</td><td>Show schedule text.</td></tr>
-<tr><td><code>show_promo_code</code></td><td><code>1</code></td><td>0|1|bool-like</td><td>Show promo code field.</td></tr>
+<tr><td><code>show_promo_code</code></td><td><code>1</code></td><td>0|1|bool-like</td><td>Show the promotional code field. The price shown already includes the discount. Not offered for tickets.</td></tr>
 <tr><td><code>show_children_included</code></td><td><code>1</code></td><td>0|1|bool-like</td><td>Show the children-on-board option.</td></tr>
 <tr><td><code>free_additional_label</code></td><td><code>free</code></td><td>free|included</td><td>Label used for free additional services.</td></tr>
 <tr><td><code>buttons_position</code></td><td><code>inline</code></td><td>footer|inline</td><td>Place actions after the current step inside the scrollable modal body, or keep them persistently visible in the modal footer.</td></tr>
@@ -1112,7 +1113,7 @@ ul.tight li{
 <table class="tbl">
 <thead><tr><th>Attribute</th><th>Default</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><code>show_if_not_paid</code></td><td><code>0</code></td><td>0|1</td><td>If 1, render content even when payment is not confirmed.</td></tr>
+<tr><td><code>show_if_not_paid</code></td><td><code>0</code></td><td>0|1</td><td>If 1, render the booking details even when payment is not confirmed, with a payment notice instead of the confirmation heading.</td></tr>
 <tr><td><code>empty_message</code></td><td><code></code></td><td>string</td><td>Custom message when <code>bchShopCart</code> is missing.</td></tr>
 <tr><td><code>error_message</code></td><td><code></code></td><td>string</td><td>Custom message when payment lookup fails.</td></tr>
 </tbody>
@@ -1327,7 +1328,7 @@ ul.tight li{
 <li>In <code>maradigma_boat_description</code>, the value <code>large</code> is normalized internally to <code>long</code>.</li>
 <li>In <code>maradigma_boat_field</code>, <code>esc="false"</code> should only be used with trusted HTML fields.</li>
 <li>In <code>maradigma_boat_gallery</code>, lightbox behavior depends on Elementor Lightbox being available on the frontend.</li>
-<li>In <code>maradigma_booking_success</code>, the page normally expects the query parameter <code>bchShopCart</code> and optionally <code>payment=success|error</code>.</li>
+<li>In <code>maradigma_booking_success</code>, the page normally expects the query parameter <code>bchShopCart</code> and optionally <code>payment=success|error</code>. Only the Maradigma API confirms a payment: <code>payment=success</code> alone never shows the booking as confirmed.</li>
 <li><code>maradigma_boat_equipments</code> depends on <code>service_equipments</code>.</li>
 <li><code>maradigma_boat_included</code> depends on <code>service_included_items</code>.</li>
 <li><code>maradigma_boat_not_included</code> depends on <code>service_not_included_items</code>.</li>

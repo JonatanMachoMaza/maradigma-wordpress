@@ -3,7 +3,7 @@
  * Plugin Name: Maradigma
  * Plugin URI: https://maradigma.com/es/wordpress-plugin/
  * Description: Connect WordPress with Maradigma to sync boats, build fleet pages, display availability and prices, and accept online bookings.
- * Version: 0.1.212
+ * Version: 0.1.214
  * Requires at least: 6.0
  * Requires PHP: 8.1
  * Author: Maradigma
@@ -23,7 +23,7 @@ if (!defined('ABSPATH')) {
 /**
  * Plugin constants.
  */
-define('MARADIGMA_PLUGIN_VERSION', '0.1.212');
+define('MARADIGMA_PLUGIN_VERSION', '0.1.214');
 define('MARADIGMA_PLUGIN_FILE', __FILE__);
 define('MARADIGMA_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('MARADIGMA_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -32,8 +32,11 @@ define('MARADIGMA_INCLUDES_DIR', MARADIGMA_PLUGIN_DIR . 'includes' . DIRECTORY_S
 // --------------------------------------------------
 // Maradigma internal environment
 // Values: local | staging | production
+// A test site can define it earlier (wp-config.php or a must-use plugin).
 // --------------------------------------------------
-define('MARADIGMA_ENV', 'production');
+if (!defined('MARADIGMA_ENV')) {
+    define('MARADIGMA_ENV', 'production');
+}
 
 define('MARADIGMA_ASSETS_MIN_CSS', true);
 define('MARADIGMA_ASSETS_MIN_JS', true);

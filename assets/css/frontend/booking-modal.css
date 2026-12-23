@@ -1609,6 +1609,136 @@ body.md-modal-open{
   }
 }
 
+.md-side__coupon-applied{
+  display:flex;
+  width:100%;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:var(--md-space-6);
+}
+
+.md-side__coupon-applied strong{
+  overflow-wrap:anywhere;
+}
+
+.md-side__coupon-error{
+  width:100%;
+  margin-top:var(--md-space-4);
+  color:var(--md-color-error-text);
+  font-size:var(--md-font-size-sm);
+  line-height:var(--md-line-height-base);
+}
+
+/* Extras charged per passenger: one menu per person */
+.md-extras__item-note{
+  margin-top:var(--md-space-2);
+}
+
+.md-extras__item:not(.md-extras__item--selectable){
+  grid-template-columns:1fr auto;
+}
+
+.md-menus{
+  padding:var(--md-extras-item-padding-y) var(--md-extras-item-padding-x);
+  border-top:1px solid var(--md-color-border-soft);
+  background:var(--md-color-surface-soft);
+}
+
+.md-menus__head{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:var(--md-space-4);
+}
+
+.md-menus__title{
+  color:var(--md-color-text-strong);
+  font-size:var(--md-font-size-md);
+  font-weight:var(--md-font-weight-bold);
+}
+
+.md-booking .md-menus__descriptions{
+  margin:var(--md-space-4) 0 0;
+  padding-left:18px;
+  color:var(--md-color-text-muted);
+  font-size:var(--md-font-size-sm);
+  line-height:var(--md-line-height-base);
+}
+
+.md-menus__grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap:var(--md-space-6);
+  margin-top:var(--md-space-6);
+}
+
+/* Type of booking, hours and tickets */
+.md-booking .md-booking-modes{
+  margin-bottom:var(--md-space-8);
+}
+
+.md-booking .md-booking-modes .md-timeslots__grid,
+.md-booking .md-timeslots__grid[data-md-ticket-departures]{
+  margin-top:var(--md-space-6);
+}
+
+.md-booking .md-booking-modes .md-timeslots__grid{
+  grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));
+}
+
+.md-booking .md-ticket-types{
+  margin-top:var(--md-space-8);
+}
+
+.md-booking .md-ticket-types .md-extras__list{
+  margin-top:var(--md-space-6);
+  border:1px solid var(--md-color-border-base);
+  border-radius:var(--md-radius-lg);
+  overflow:hidden;
+}
+
+.md-booking .md-field .md-ticket-type{
+  display:grid;
+  margin:0;
+}
+
+.md-ticket-type .md-extras__item-name,
+.md-ticket-type__age{
+  display:block;
+}
+
+.md-ticket-type__side{
+  display:flex;
+  align-items:center;
+  gap:var(--md-space-6);
+}
+
+.md-booking .md-ticket-type__side select{
+  width:84px;
+  min-width:84px;
+}
+
+.md-tickets__dates{
+  display:flex;
+  flex-wrap:wrap;
+  gap:var(--md-space-4);
+  margin-top:var(--md-space-6);
+}
+
+.md-booking p.md-hint__box{
+  height:auto;
+  margin:0 0 var(--md-space-6);
+}
+
+.md-booking .md-tickets__error{
+  height:auto;
+  margin-top:var(--md-space-6);
+  border-color:var(--md-color-error);
+  background:var(--md-color-error-bg);
+  color:var(--md-color-error-text);
+}
+
 .md-input{
   width:100%;
   min-height:var(--md-input-min-height);

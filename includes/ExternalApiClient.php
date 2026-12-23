@@ -1318,6 +1318,32 @@ class ExternalApiClient {
     }
 
     /**
+     * GET /booking/ticket-departures/availability
+     *
+     * @return array<string,mixed> Departures with capacity and ticket types in result.departures.
+     */
+    public function getTicketDepartures(int $groupId, int $boatId, string $dateStart, string $dateEnd): array
+    {
+        return $this->requestJson('GET', '/booking/ticket-departures/availability', [
+            'id_group' => $groupId,
+            'id_group_item' => $boatId,
+            'date_start' => $dateStart,
+            'date_end' => $dateEnd,
+        ]);
+    }
+
+    /**
+     * POST /booking/ticket-departures/quote
+     *
+     * @param array<string,mixed> $selection Departure and ticket lines.
+     * @return array<string,mixed> Totals, times and occurrence version in result.
+     */
+    public function quoteTicketDeparture(array $selection): array
+    {
+        return $this->requestJson('POST', '/booking/ticket-departures/quote', [], ['ticket_selection' => $selection]);
+    }
+
+    /**
      * GET /shop-cart/{identifier}
      */
     public function validateShopCart(string $uuidShopCart): array

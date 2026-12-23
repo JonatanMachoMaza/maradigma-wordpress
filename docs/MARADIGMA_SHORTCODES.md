@@ -679,10 +679,19 @@ scrollable modal body. To keep them persistently visible in the modal footer:
 | `calendar_months` | `1` | `1` or `2`. Inline calendars always use one month. |
 | `calendar_selection_mode` | `range` | `range` or `single`. |
 | `show_schedule_text` | `1` | Show the boat schedule text. |
-| `show_promo_code` | `1` | Show the promotional code field. |
+| `show_promo_code` | `1` | Show the promotional code field. The code is checked by Maradigma and the price shown already includes the discount. Not offered for tickets. |
 | `show_children_included` | `1` | Show the children-on-board option. |
 | `free_additional_label` | `free` | `free` or `included`. |
 | `buttons_position` | `inline` | `inline` places the actions after the current step inside the scrollable modal body; `footer` keeps them persistently visible in the modal footer. |
+
+### What the customer can book
+
+The modal offers what the boat has configured in Maradigma for the chosen date. There is nothing to set up in the shortcode.
+
+- **Day charter**: the full day or one of the schedules of the boat.
+- **By the hour**: shown when the date has hourly prices. The customer chooses the duration and one of the free start times.
+- **Tickets**: shown when the date is sold by ticket. The customer chooses a departure with free places and the tickets. Mandatory extras sold with the tickets are included in the total. Optional extras and promotional codes are not offered.
+- **Extras**: mandatory ones such as the APA are added to the price. Those with menus ask for a menu for each passenger.
 
 ### How it works (high level)
 
@@ -696,6 +705,7 @@ scrollable modal body. To keep them persistently visible in the modal footer:
 
 - The frontend script calls plugin REST endpoints (under `/wp-json/maradigma/v1`):
   - `POST /boat/price-on-booking` — calculate a quote
+  - `GET /boat/ticket-departures`, `POST /boat/ticket-quote` — departures with free places and price of the tickets
   - `POST /booking/online` — run the booking steps and obtain a payment URL
   - `GET /booking/security-token`, `GET /booking/rental-terms/{group}`, `GET /shop-cart/{uuid}` — nonce, rental terms and payment return
 

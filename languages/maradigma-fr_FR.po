@@ -1403,8 +1403,8 @@ msgstr "Dates"
 msgid "Full day charter"
 msgstr "Location à la journée"
 
-msgid "Select full day if you want the boat for the entire day. Otherwise, choose a half-day schedule."
-msgstr "Sélectionnez la journée complète si vous souhaitez le bateau pour toute la journée. Sinon, choisissez un créneau demi-journée."
+msgid "Select full day if you want the boat for the entire day. Otherwise, choose one of the schedules."
+msgstr "Sélectionnez la journée complète si vous voulez le bateau toute la journée. Sinon, choisissez l’un des horaires."
 
 msgid "Select a schedule"
 msgstr "Sélectionnez un créneau"
@@ -1577,8 +1577,8 @@ msgstr "Tous les services supplémentaires sélectionnés seront ajoutés au tot
 msgid "If you have any questions, please contact support."
 msgstr "Si vous avez des questions, veuillez contacter le support."
 
-msgid "Choose your preferred half-day schedule for this day charter."
-msgstr "Choisissez votre créneau préféré de demi-journée pour cette location à la journée."
+msgid "Choose your preferred schedule for this date."
+msgstr "Choisissez l’horaire souhaité pour cette date."
 
 msgid "Management fee"
 msgstr "Frais de gestion"
@@ -5448,3 +5448,165 @@ msgstr "Rank Math non détecté"
 
 msgid "SEO title and description (Yoast SEO / Rank Math)"
 msgstr "Titre et description SEO (Yoast SEO / Rank Math)"
+
+msgid "Discount applied"
+msgstr "Remise appliquée"
+
+msgid "already included in the price"
+msgstr "déjà incluse dans le prix"
+
+msgid "Menu for each passenger"
+msgstr "Menu de chaque passager"
+
+msgid "Adult {number}"
+msgstr "Adulte {number}"
+
+msgid "Child {number}"
+msgstr "Enfant {number}"
+
+msgid "{price} per person"
+msgstr "{price} par personne"
+
+msgid "{price} per adult"
+msgstr "{price} par adulte"
+
+msgid "{price} per child"
+msgstr "{price} par enfant"
+
+msgid "children free"
+msgstr "gratuit pour les enfants"
+
+msgid "each day"
+msgstr "par jour"
+
+msgid "Type of booking"
+msgstr "Type de réservation"
+
+msgid "Day charter"
+msgstr "Location à la journée"
+
+msgid "By the hour"
+msgstr "À l’heure"
+
+msgid "Tickets"
+msgstr "Billets"
+
+msgid "Duration"
+msgstr "Durée"
+
+msgid "Start time"
+msgstr "Heure de départ"
+
+msgid "Quantity"
+msgstr "Quantité"
+
+msgid "Participants"
+msgstr "Participants"
+
+msgid "Choose a departure"
+msgstr "Choisissez un départ"
+
+msgid "Choose your tickets"
+msgstr "Choisissez vos billets"
+
+msgid "Choose your group and number of participants"
+msgstr "Choisissez votre groupe et le nombre de participants"
+
+msgid "Next dates with departures"
+msgstr "Prochaines dates avec départs"
+
+msgid "{min} to {max} years"
+msgstr "De {min} à {max} ans"
+
+msgid "Up to {max} years"
+msgstr "Jusqu’à {max} ans"
+
+msgid "From {min} years"
+msgstr "À partir de {min} ans"
+
+msgid "Select a menu…"
+msgstr "Choisissez un menu…"
+
+msgid "Same menu for everyone"
+msgstr "Le même menu pour tous"
+
+msgid "Select a start time…"
+msgstr "Choisissez l’heure de départ…"
+
+msgid "No start times left for this duration"
+msgstr "Plus d’heure de départ pour cette durée"
+
+msgid "There is no hourly price for this number of people on this date."
+msgstr "Aucun prix à l’heure pour ce nombre de personnes à cette date."
+
+msgid "Loading departures…"
+msgstr "Chargement des départs…"
+
+msgid "Try again"
+msgstr "Réessayer"
+
+msgid "There are no departures with free places on this date."
+msgstr "Aucun départ avec des places libres à cette date."
+
+msgid "Places available: {count}"
+msgstr "Places disponibles : {count}"
+
+msgid "Groups available: {count}"
+msgstr "Groupes disponibles : {count}"
+
+msgid "Not available"
+msgstr "Non disponible"
+
+msgid "No tickets chosen yet"
+msgstr "Aucun billet choisi"
+
+msgid "Enter a code."
+msgstr "Saisissez un code."
+
+msgid "This code could not be applied to your booking."
+msgstr "Ce code n’a pas pu être appliqué à votre réservation."
+
+msgid "Please choose a menu for each passenger."
+msgstr "Veuillez choisir un menu pour chaque passager."
+
+msgid "Please choose a start time."
+msgstr "Veuillez choisir une heure de départ."
+
+#: includes/AssetsManager.php
+msgid "These dates are not available. Please choose other dates."
+msgstr "Ces dates ne sont pas disponibles. Veuillez en choisir d’autres."
+
+msgid "That start time is no longer available. Please choose another one."
+msgstr "Cette heure de départ n’est plus disponible. Veuillez en choisir une autre."
+
+msgid "Please choose a departure."
+msgstr "Veuillez choisir un départ."
+
+msgid "Please choose at least one ticket."
+msgstr "Veuillez choisir au moins un billet."
+
+msgid "There are not enough places left on this departure."
+msgstr "Il ne reste pas assez de places pour ce départ."
+
+msgid "This departure no longer accepts online bookings. Please choose another one."
+msgstr "Ce départ n’accepte plus de réservations en ligne. Veuillez en choisir un autre."
+
+msgid "This departure has changed. Please check the time and choose it again."
+msgstr "Ce départ a changé. Vérifiez l’heure et choisissez-le à nouveau."
+
+msgid "These tickets cannot be booked online right now. Please choose another departure."
+msgstr "Ces billets ne peuvent pas être réservés en ligne pour le moment. Veuillez choisir un autre départ."
+
+#. translators: %s: Maradigma, linked to its website.
+#, php-format
+msgid "Bookings powered by %s"
+msgstr "Réservations gérées avec %s"
+
+msgid "Maradigma credit"
+msgstr "Mention Maradigma"
+
+msgid "Show \"Bookings powered by Maradigma\" in the booking window"
+msgstr "Afficher « Réservations gérées avec Maradigma » dans la fenêtre de réservation"
+
+msgid "Off by default. Adds a small line with a link to maradigma.com at the bottom of the booking window. If your website uses a page cache, clear it after changing this option."
+msgstr "Désactivé par défaut. Ajoute une petite ligne avec un lien vers maradigma.com au bas de la fenêtre de réservation. Si votre site utilise un cache de page, videz-le après avoir modifié cette option."
