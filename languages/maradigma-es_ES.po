@@ -5696,17 +5696,3 @@ msgstr "Esta salida ha cambiado. Comprueba la hora y vuelve a elegirla."
 
 msgid "These tickets cannot be booked online right now. Please choose another departure."
 msgstr "Estos tickets no se pueden reservar online ahora mismo. Elige otra salida."
-
-#. translators: %s: Maradigma, linked to its website.
-#, php-format
-msgid "Bookings powered by %s"
-msgstr "Reservas gestionadas con %s"
-
-msgid "Maradigma credit"
-msgstr "Firma de Maradigma"
-
-msgid "Show \"Bookings powered by Maradigma\" in the booking window"
-msgstr "Mostrar «Reservas gestionadas con Maradigma» en la ventana de reserva"
-
-msgid "Off by default. Adds a small line with a link to maradigma.com at the bottom of the booking window. If your website uses a page cache, clear it after changing this option."
-msgstr "Desactivado por defecto. Añade una línea pequeña con un enlace a maradigma.com al pie de la ventana de reserva. Si tu web usa caché de página, vacíala después de cambiar esta opción."

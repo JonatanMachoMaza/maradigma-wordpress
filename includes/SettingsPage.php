@@ -19,7 +19,6 @@ use Maradigma\Admin\SettingsSyncActions;
 use Maradigma\Admin\SettingsTemplateActions;
 use Maradigma\Admin\SettingsTemplateStats;
 use Maradigma\Support\BoatPageLanguages;
-use Maradigma\Support\BookingCredit;
 use Maradigma\Support\MultilangAdapter;
 
 /**
@@ -415,11 +414,6 @@ final class SettingsPage
             $output['booking_payment_intro_texts'] = self::normalizeLocalizedTextMap($output['booking_payment_intro_texts'] ?? []);
         }
 
-        // getSettings() already holds the saved value when another tab is saved.
-        if (array_key_exists(BookingCredit::SETTING_KEY, $input)) {
-            $output[BookingCredit::SETTING_KEY] = !empty($input[BookingCredit::SETTING_KEY]) ? 1 : 0;
-        }
-
         // ─────────────────────────────────────────────
         // SEO - base slug
         // ─────────────────────────────────────────────
@@ -676,9 +670,6 @@ final class SettingsPage
         $settings['boat_pages_languages'] = BoatPageLanguages::normalize($settings['boat_pages_languages'] ?? []);
 
         $settings['booking_payment_intro_texts'] = self::normalizeLocalizedTextMap($settings['booking_payment_intro_texts'] ?? []);
-
-        // Public credit: off until the site owner enables it.
-        $settings[BookingCredit::SETTING_KEY] = !empty($settings[BookingCredit::SETTING_KEY]) ? 1 : 0;
 
         // PRO uninstall defaults
         $settings['delete_data_on_uninstall'] = isset($settings['delete_data_on_uninstall'])
@@ -2534,28 +2525,6 @@ final class SettingsPage
                                         <?php endforeach; ?>
                                     </tbody>
                                 </table>
-                            </div>
-
-                            <div class="maradigma-settings-subsection">
-                                <h3><?php esc_html_e('Maradigma credit', 'maradigma'); ?></h3>
-
-                                <label style="display:flex;gap:10px;align-items:flex-start;">
-                                    <input
-                                        type="hidden"
-                                        name="<?php echo esc_attr(self::OPTION_KEY); ?>[<?php echo esc_attr(BookingCredit::SETTING_KEY); ?>]"
-                                        value="0" />
-                                    <input
-                                        type="checkbox"
-                                        name="<?php echo esc_attr(self::OPTION_KEY); ?>[<?php echo esc_attr(BookingCredit::SETTING_KEY); ?>]"
-                                        value="1"
-                                        <?php checked(!empty($settings[BookingCredit::SETTING_KEY])); ?> />
-                                    <span>
-                                        <strong><?php esc_html_e('Show "Bookings powered by Maradigma" in the booking window', 'maradigma'); ?></strong><br>
-                                        <span class="description">
-                                            <?php esc_html_e('Off by default. Adds a small line with a link to maradigma.com at the bottom of the booking window. If your website uses a page cache, clear it after changing this option.', 'maradigma'); ?>
-                                        </span>
-                                    </span>
-                                </label>
                             </div>
 
                             <?php submit_button(__('Save changes', 'maradigma')); ?>

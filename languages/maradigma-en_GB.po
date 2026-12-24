@@ -5671,17 +5671,3 @@ msgstr "This departure has changed. Please check the time and choose it again."
 
 msgid "These tickets cannot be booked online right now. Please choose another departure."
 msgstr "These tickets cannot be booked online right now. Please choose another departure."
-
-#. translators: %s: Maradigma, linked to its website.
-#, php-format
-msgid "Bookings powered by %s"
-msgstr "Bookings powered by %s"
-
-msgid "Maradigma credit"
-msgstr "Maradigma credit"
-
-msgid "Show \"Bookings powered by Maradigma\" in the booking window"
-msgstr "Show \"Bookings powered by Maradigma\" in the booking window"
-
-msgid "Off by default. Adds a small line with a link to maradigma.com at the bottom of the booking window. If your website uses a page cache, clear it after changing this option."
-msgstr "Off by default. Adds a small line with a link to maradigma.com at the bottom of the booking window. If your website uses a page cache, clear it after changing this option."

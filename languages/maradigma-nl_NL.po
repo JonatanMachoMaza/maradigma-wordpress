@@ -5596,17 +5596,3 @@ msgstr "Dit vertrek is gewijzigd. Controleer de tijd en kies het opnieuw."
 
 msgid "These tickets cannot be booked online right now. Please choose another departure."
 msgstr "Deze tickets zijn nu niet online te boeken. Kies een ander vertrek."
-
-#. translators: %s: Maradigma, linked to its website.
-#, php-format
-msgid "Bookings powered by %s"
-msgstr "Boekingen beheerd met %s"
-
-msgid "Maradigma credit"
-msgstr "Maradigma-vermelding"
-
-msgid "Show \"Bookings powered by Maradigma\" in the booking window"
-msgstr "Toon ‘Boekingen beheerd met Maradigma’ in het boekingsvenster"
-
-msgid "Off by default. Adds a small line with a link to maradigma.com at the bottom of the booking window. If your website uses a page cache, clear it after changing this option."
-msgstr "Standaard uitgeschakeld. Voegt onderaan het boekingsvenster een kleine regel met een link naar maradigma.com toe. Als je website een paginacache gebruikt, leeg die dan na het wijzigen van deze optie."

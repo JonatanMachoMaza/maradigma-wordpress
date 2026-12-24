@@ -7,7 +7,6 @@ namespace Maradigma;
 use Maradigma\Support\ArchiveFilterControls;
 use Maradigma\Support\ArchiveScope;
 use Maradigma\Support\BoatBookingAvailability;
-use Maradigma\Support\BookingCredit;
 use Maradigma\Support\Sanitizer;
 use Maradigma\Support\SelectedBoats;
 use Maradigma\Support\ShopCartVerifier;
@@ -7435,11 +7434,6 @@ final class ShortcodeRegistry
                     <?php if ($buttonsPosition === 'footer'): ?>
                         <?php self::renderBookingModalActions(false); ?>
                     <?php endif; ?>
-
-                    <?php
-                    // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Plugin-generated markup with an escaped label and a fixed link.
-                    echo BookingCredit::render();
-                    ?>
                 </div>
             </div>
         </div>

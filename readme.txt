@@ -123,10 +123,6 @@ Yes. When Yoast SEO or Rank Math is installed and active, each sync fills the SE
 
 Yes. The boat base slug setting accepts the `{{destination}}` and `{{boat_type}}` placeholders. For example, `es:{{destination}}/alquiler-{{boat_type}},en:{{destination}}/boat-rental-{{boat_type}}` generates localized paths such as `/mallorca/alquiler-yate/boat-slug/` and `/ibiza/alquiler-lancha/boat-slug/`. The values are synchronized from the connected Maradigma account. Re-synchronize existing boats after enabling this route format.
 
-= Does the plugin add a Maradigma credit or link to my website? =
-
-Not unless you ask for it. The option in **Maradigma > Settings > Booking** is off by default. When you enable it, one line reading "Bookings powered by Maradigma", with a link to maradigma.com, appears in small print at the bottom of the booking window.
-
 = Does the plugin load frontend libraries from public CDNs? =
 
 No. The supported frontend libraries distributed with the plugin are bundled locally. Boat media returned by the connected Maradigma account may still be displayed from Maradigma-provided URLs.
@@ -172,7 +168,6 @@ The repository includes `package.json`, `package-lock.json`, and the Vite config
 * Booking form: it opens on the first available day instead of a day that is already booked, and no longer continues with dates that are not available.
 * The booking success page shows "Reservation confirmed" only when Maradigma reports the booking as paid.
 * Settings: the content types chosen for linking boats, such as WooCommerce products, are kept the first time you save. Before, they had to be saved twice.
-* New option in **Settings > Booking**, off by default, to show a small "Bookings powered by Maradigma" line in the booking window.
 
 = 0.1.213 =
 * Fixed a payment return issue that could show a confirmed reservation when the API returned the text "false". The booking form now requires an explicit paid status for the matching cart and rejects conflicting payment details.
