@@ -7,6 +7,11 @@ parameters:
     paths:
         - includes
         - tests
+    excludePaths:
+        analyseAndScan:
+            # Stand-ins for WordPress functions, loaded by one test in its own process:
+            # read here, they would replace the real signatures for the whole analysis.
+            - tests/Unit/Fixtures/api-failure-wordpress-stubs.php
     bootstrapFiles:
         - tests/phpstan-bootstrap.php
     tmpDir: .phpstan.cache

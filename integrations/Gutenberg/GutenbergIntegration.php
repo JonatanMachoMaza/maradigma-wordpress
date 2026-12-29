@@ -75,6 +75,11 @@ final class GutenbergIntegration
     private static bool $editorAssetsRegistered = false;
 
     /**
+     * @var bool The last loadBoatData() returned nothing because the API failed, not because the post has no boat.
+     */
+    private static bool $boatDataUnavailable = false;
+
+    /**
      * Bootstrap entry point used by the main Plugin loader.
      */
     public static function register(): void
@@ -993,10 +998,24 @@ final class GutenbergIntegration
                     );
                 }
 
+                $unavailableReadsBefore = Cache::unavailableReads();
+
                 $rendered = \wp_kses(
                     (string) \call_user_func($renderCallback, $attributes, $content, $block),
                     BoatCardEngine::getAllowedHtml()
                 );
+
+                if (
+                    \trim($rendered) === ''
+                    && Cache::unavailableReads() > $unavailableReadsBefore
+                    && GutenbergIntegration::canTellEditorAboutApiFailure()
+                ) {
+                    // Most blocks paint through a shortcode, which leaves the block
+                    // out when the API fails. Its author is told why it is blank.
+                    $rendered = GutenbergIntegration::renderNotice(
+                        \__('Unable to load boat data from Maradigma.', 'maradigma')
+                    );
+                }
 
                 return GutenbergIntegration::renderBlockWrapper(
                     $rendered,
@@ -1368,6 +1387,8 @@ final class GutenbergIntegration
      */
     public static function loadBoatData(array $attributes, $block = null, array $options = [], array $requiredDataKeys = []): ?array
     {
+        self::$boatDataUnavailable = false;
+
         $attributes = self::withContextIdentifier($attributes, $block);
 
         $identifier = self::resolveIdentifierFromAttributes($attributes);
@@ -1380,7 +1401,7 @@ final class GutenbergIntegration
             return null;
         }
 
-        $cache = new Cache();
+        $cache = Cache::forRendering();
 
         try {
             $method = new \ReflectionMethod($cache, 'getBoatDetails');
@@ -1400,14 +1421,44 @@ final class GutenbergIntegration
                 $result = $cache->getBoatDetails($identifier, $language, $options);
             }
         } catch (\Throwable $e) {
+            self::$boatDataUnavailable = true;
             self::logException($e, 'GutenbergIntegration::loadBoatData');
 
             return null;
         }
 
+        self::$boatDataUnavailable = Cache::isUnavailable($result);
+
         $data = \is_array($result['data'] ?? null) ? $result['data'] : null;
 
         return $data ?: null;
+    }
+
+    /**
+     * What a block shows when loadBoatData() gave it nothing.
+     *
+     * A post without a boat is a content issue, and it says so. A failure of
+     * the API is not: visitors get no block, and only the editor is told.
+     */
+    private static function renderMissingBoatData(): string
+    {
+        if (!self::$boatDataUnavailable) {
+            return self::renderNotice(\__('Select a Maradigma boat in this post first.', 'maradigma'));
+        }
+
+        return self::canTellEditorAboutApiFailure()
+            ? self::renderNotice(\__('Unable to load boat data from Maradigma.', 'maradigma'))
+            : '';
+    }
+
+    /**
+     * Whether a block left blank by an API failure may say so: only to someone
+     * who edits content, in the editor. admin-ajax.php counts as the admin area
+     * for any visitor, hence the capability.
+     */
+    public static function canTellEditorAboutApiFailure(): bool
+    {
+        return self::isEditorBlockRenderRequest() && \current_user_can('edit_posts');
     }
 
     /**
@@ -1476,7 +1527,7 @@ final class GutenbergIntegration
         );
 
         if (!$data) {
-            return self::renderNotice(\__('Select a Maradigma boat in this post first.', 'maradigma'));
+            return self::renderMissingBoatData();
         }
 
         return BoatPricesRenderer::render($data, self::pickAttributes($attributes, [
@@ -1513,11 +1564,13 @@ final class GutenbergIntegration
             $attributes,
             $block,
             ['expand' => ['service_additional_services']],
-            ['additionals']
+            // The payload key is additional_services, null when the boat has no extras:
+            // requiring one would discard every cached answer, as "additionals" did.
+            []
         );
 
         if (!$data) {
-            return self::renderNotice(\__('Select a Maradigma boat in this post first.', 'maradigma'));
+            return self::renderMissingBoatData();
         }
 
         $options = self::pickAttributes($attributes, [

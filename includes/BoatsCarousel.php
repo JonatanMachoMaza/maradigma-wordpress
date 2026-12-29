@@ -51,6 +51,11 @@ final class BoatsCarousel
         }
 
         if ($cards === []) {
+            if (!empty($context['data_unavailable'])) {
+                // The API failed: the author's message is for a search without matches.
+                return '';
+            }
+
             return $settings['empty_message'] === ''
                 ? ''
                 : '<p class="maradigma-boats-carousel__empty">' . \esc_html($settings['empty_message']) . '</p>';

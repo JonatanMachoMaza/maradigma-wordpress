@@ -5,6 +5,7 @@ namespace Maradigma\Integrations\Elementor\Widgets\SingleBoat;
 
 use Elementor\Widget_Base;
 use Maradigma\Cache;
+use Maradigma\Integrations\Elementor\ElementorIntegration;
 use Maradigma\MetaManager;
 use Maradigma\BoatPostType;
 
@@ -371,7 +372,7 @@ abstract class BaseSingleBoatWidget extends Widget_Base
      *
      * @param array<int,string> $expand
      * @param array<string,mixed> $extraOptions
-     * @return array{ok:bool,message?:string,data?:array<string,mixed>}
+     * @return array{ok:bool,message?:string,data?:array<string,mixed>,unavailable?:bool}
      */
     protected function getBoatData(array $expand = [], array $extraOptions = []): array
     {
@@ -410,7 +411,15 @@ abstract class BaseSingleBoatWidget extends Widget_Base
             $options
         );
 
-        $cache = new Cache();
+        $cache = Cache::forRendering();
+
+        // The API failed and nothing was at hand: no widget for the visitor, and
+        // no notice either (resolveContext() keeps it for the editor).
+        $unavailable = [
+            'ok'          => false,
+            'unavailable' => true,
+            'message'     => __('Unable to load boat data from Maradigma.', 'maradigma'),
+        ];
 
         // Requisitos mínimos según expand (para invalidar caché incompleta si tu Cache lo soporta)
         $requiredKeys = $this->inferRequiredDataKeysFromExpand($expand);
@@ -422,15 +431,23 @@ abstract class BaseSingleBoatWidget extends Widget_Base
             $argc = 3;
         }
 
-        if ($argc >= 5) {
-            /** @var array<string,mixed> $result */
-            $result = $cache->getBoatDetails($boatId, $language, $options, $requiredKeys, false);
-        } elseif ($argc >= 4) {
-            /** @var array<string,mixed> $result */
-            $result = $cache->getBoatDetails($boatId, $language, $options, $requiredKeys);
-        } else {
-            /** @var array<string,mixed> $result */
-            $result = $cache->getBoatDetails($boatId, $language, $options);
+        try {
+            if ($argc >= 5) {
+                /** @var array<string,mixed> $result */
+                $result = $cache->getBoatDetails($boatId, $language, $options, $requiredKeys, false);
+            } elseif ($argc >= 4) {
+                /** @var array<string,mixed> $result */
+                $result = $cache->getBoatDetails($boatId, $language, $options, $requiredKeys);
+            } else {
+                /** @var array<string,mixed> $result */
+                $result = $cache->getBoatDetails($boatId, $language, $options);
+            }
+        } catch (\Throwable $e) {
+            // The rendering cache does not throw. Should anything under it ever
+            // do, the page still loses one widget, not the whole response.
+            Cache::logRenderFailure('boat_details', $e, ['boat' => $boatId, 'language' => $language]);
+
+            return $unavailable;
         }
 
         $ok = is_array($result)
@@ -438,6 +455,11 @@ abstract class BaseSingleBoatWidget extends Widget_Base
             && is_array(($result['data'] ?? null));
 
         if (!$ok) {
+            if (Cache::isUnavailable($result)) {
+                // The cache layer already logged the failure.
+                return $unavailable;
+            }
+
             $resultJson = wp_json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             maradigma_debug_log(
                 '[Maradigma] Unable to load Boat data (' . $boatId . '): ' .
@@ -468,7 +490,7 @@ abstract class BaseSingleBoatWidget extends Widget_Base
      *
      * @param array<int,string> $expand
      * @param array<string,mixed> $extraOptions
-     * @return array{ok:bool,message?:string,data?:array<string,mixed>}
+     * @return array{ok:bool,message?:string,data?:array<string,mixed>,unavailable?:bool}
      */
     protected function getSingleBoatContext(array $expand = [], array $extraOptions = []): array
     {
@@ -480,10 +502,7 @@ abstract class BaseSingleBoatWidget extends Widget_Base
      */
     protected function renderMissingContextNotice(string $message): void
     {
-        echo '<div class="maradigma-elementor-notice" style="padding:10px 12px;border:1px solid #e5e5e5;background:#fff;border-radius:6px;">';
-        echo '<strong style="display:block;margin:0 0 4px;">' . esc_html__('Maradigma', 'maradigma') . '</strong>';
-        echo '<span>' . esc_html($message) . '</span>';
-        echo '</div>';
+        ElementorIntegration::renderNotice($message);
     }
 
     /**
@@ -501,12 +520,20 @@ abstract class BaseSingleBoatWidget extends Widget_Base
         $ctx = $this->getSingleBoatContext($expand, $extraOptions);
 
         if (!($ctx['ok'] ?? false)) {
-            $this->renderMissingContextNotice((string) ($ctx['message'] ?? ''));
+            // A failure of the API is nothing a visitor can act on: only the
+            // editor is told. A post without a boat is a content issue and says so.
+            $unavailable = !empty($ctx['unavailable']);
+
+            if (!$unavailable || $this->isElementorEditor()) {
+                $this->renderMissingContextNotice((string) ($ctx['message'] ?? ''));
+            }
+
             return [
-                'ok'      => false,
-                'boat_id' => $boatId,
-                'data'    => null,
-                'message' => (string) ($ctx['message'] ?? ''),
+                'ok'          => false,
+                'boat_id'     => $boatId,
+                'data'        => null,
+                'message'     => (string) ($ctx['message'] ?? ''),
+                'unavailable' => $unavailable,
             ];
         }
 
@@ -524,25 +551,7 @@ abstract class BaseSingleBoatWidget extends Widget_Base
      */
     protected function isElementorEditor(): bool
     {
-        if (!\did_action('elementor/loaded') || !\class_exists('\\Elementor\\Plugin')) {
-            return false;
-        }
-
-        try {
-            $plugin = \Elementor\Plugin::instance();
-
-            if (isset($plugin->editor) && \method_exists($plugin->editor, 'is_edit_mode') && $plugin->editor->is_edit_mode()) {
-                return true;
-            }
-
-            if (isset($plugin->preview) && \method_exists($plugin->preview, 'is_preview_mode') && $plugin->preview->is_preview_mode()) {
-                return true;
-            }
-        } catch (\Throwable $e) {
-            // Ignore - just treat as non-editor context.
-        }
-
-        return false;
+        return ElementorIntegration::isEditorOrPreview();
     }
 
     /**

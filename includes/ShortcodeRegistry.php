@@ -741,6 +741,13 @@ final class ShortcodeRegistry
     }
 
     /**
+     * True when the last loadBoat() returned nothing because the API failed and
+     * no earlier answer was at hand, not because the boat does not exist. The
+     * shortcode then paints nothing, instead of a "not found" message.
+     */
+    private static bool $boatDataUnavailable = false;
+
+    /**
      * Loads boat.
      */
     private static function loadBoat(
@@ -748,6 +755,8 @@ final class ShortcodeRegistry
         array $requiredDataKeys = [],
         array $options = []
     ): ?array {
+        self::$boatDataUnavailable = false;
+
         $identifier = self::resolveIdentifier($atts);
         if ($identifier === null) {
             return null;
@@ -755,13 +764,23 @@ final class ShortcodeRegistry
 
         $language = self::getLanguage();
 
-        $cache  = new Cache();
-        $result = $cache->getBoatDetails(
-            (string) $identifier,
-            $language,
-            $options,
-            $requiredDataKeys
-        );
+        try {
+            $result = Cache::forRendering()->getBoatDetails(
+                (string) $identifier,
+                $language,
+                $options,
+                $requiredDataKeys
+            );
+        } catch (\Throwable $e) {
+            // The rendering cache does not throw. Should anything under it ever
+            // do, a public page still loses one block, not the whole response.
+            self::$boatDataUnavailable = true;
+            Cache::logRenderFailure('boat_details', $e, ['boat' => (string) $identifier, 'language' => $language]);
+
+            return null;
+        }
+
+        self::$boatDataUnavailable = Cache::isUnavailable($result);
 
         $boat = is_array($result['data'] ?? null) ? $result['data'] : null;
 
@@ -1914,7 +1933,7 @@ final class ShortcodeRegistry
         $builderNames = [];
 
         try {
-            $cache  = new Cache();
+            $cache  = Cache::forRendering();
             $result = $cache->getBoatBuilders();
 
             $builders = $result['data'] ?? [];
@@ -2402,7 +2421,7 @@ final class ShortcodeRegistry
         $apiClient = \Maradigma\ExternalApiClient::fromSettings($settings);
         $apiClient->setLanguage($currentLang);
 
-        $cache = new Cache($apiClient);
+        $cache = Cache::forRendering($apiClient);
 
         // /search-services does not filter by boat id: the plugin keeps the selected
         // boats from the filtered search. A visitor's choice narrows the author's list.
@@ -2639,6 +2658,9 @@ final class ShortcodeRegistry
             'per_page'                => $perPage,
             'base_offset'             => $baseOffset,
             'boats'                   => $boats,
+            // The API failed and no earlier listing was at hand: an empty list
+            // here does not mean that no boat matches.
+            'data_unavailable'        => Cache::isUnavailable($result),
             'total_results'           => $totalResults,
             'total_pages'             => $totalPages,
             'card_id'                 => $cardId,
@@ -2818,11 +2840,18 @@ final class ShortcodeRegistry
         $matches   = [];
         $summary   = [];
         $complete  = true;
+        $current   = true;
         for ($page = 0; $page < $maxPages; $page++) {
             $result = $cache->getBoatsList(\array_merge($filters, [
                 'limit_services'  => SelectedBoats::PAGE_SIZE,
                 'offset_services' => $page * SelectedBoats::PAGE_SIZE,
             ]));
+
+            if (Cache::isStale($result)) {
+                // The API failed and this page is its last good answer: good to
+                // show now, not to keep for ten minutes as if it were current.
+                $current = false;
+            }
 
             $data = \is_array($result['data'] ?? null) ? (array) $result['data'] : null;
             $rows = \is_array($data['search_result'] ?? null) ? (array) $data['search_result'] : null;
@@ -2872,7 +2901,7 @@ final class ShortcodeRegistry
             ]);
         }
 
-        if ($useScanCache && $complete) {
+        if ($useScanCache && $complete && $current) {
             \set_transient($scanKey, ['matches' => $matches, 'data' => $summary], 10 * MINUTE_IN_SECONDS);
         }
 
@@ -2899,6 +2928,9 @@ final class ShortcodeRegistry
                 echo \implode("\n", $cards);
                 ?>
             </div>
+        <?php elseif (!empty($archiveContext['data_unavailable'])) : ?>
+            <?php // The container stays: the filters refresh the listing into it. ?>
+            <div data-md-boats-archive-results="1"></div>
         <?php else : ?>
             <div data-md-boats-archive-results="1">
                 <p><?php \esc_html_e('No boats found.', 'maradigma'); ?></p>
@@ -3540,6 +3572,11 @@ final class ShortcodeRegistry
 
         $candidates = self::loadRelatedBoatCandidates($currentBoatId, $currentLang, $count);
         if ($candidates === []) {
+            if (self::$relatedBoatsUnavailable) {
+                // The API failed: the author's message is for a boat without related ones.
+                return '';
+            }
+
             return self::renderRelatedBoatsEmpty((string) ($atts['empty_message'] ?? ''));
         }
 
@@ -3706,10 +3743,18 @@ final class ShortcodeRegistry
     }
 
     /**
+     * True when the last loadRelatedBoatCandidates() found nothing because the
+     * API failed and no earlier listing was at hand.
+     */
+    private static bool $relatedBoatsUnavailable = false;
+
+    /**
      * @return list<array<string,mixed>>
      */
     private static function loadRelatedBoatCandidates(string $currentBoatId, string $currentLang, int $count): array
     {
+        self::$relatedBoatsUnavailable = false;
+
         $candidates = self::loadRelatedBoatCandidatesFromWp($currentBoatId, $currentLang);
 
         if ($candidates !== []) {
@@ -3718,13 +3763,15 @@ final class ShortcodeRegistry
 
         $limit = \max(20, \min(60, $count * 12));
 
-        $cache = new Cache();
+        $cache = Cache::forRendering();
         $result = $cache->getBoatsList([
             'id_group'             => 'boats',
             'limit_services'       => $limit,
             'offset_services'      => 0,
             'only_calendarization' => false,
         ]);
+
+        self::$relatedBoatsUnavailable = Cache::isUnavailable($result);
 
         $boats = [];
         if (\is_array($result['data']['search_result'] ?? null)) {
@@ -4452,6 +4499,11 @@ final class ShortcodeRegistry
 
         $boat = self::loadBoat($atts, [], $boatDetailsOptions);
         if (!$boat) {
+            if (self::$boatDataUnavailable) {
+                // The API failed: the boat may well exist.
+                return '';
+            }
+
             return '<p>' . esc_html__('Boat not found.', 'maradigma') . '</p>';
         }
 
@@ -4585,6 +4637,11 @@ final class ShortcodeRegistry
         ]);
 
         if (!$boat || !is_array($boat)) {
+            if (self::$boatDataUnavailable) {
+                // The API failed: the boat may well exist.
+                return '';
+            }
+
             return '<div class="maradigma-boat-specs maradigma-boat-specs--empty">' . esc_html__('Boat not found.', 'maradigma') . '</div>';
         }
 
@@ -4743,7 +4800,9 @@ final class ShortcodeRegistry
                 'id'   => (string) $atts['id'],
                 'slug' => (string) $atts['slug'],
             ],
-            ['additionals'],
+            // The payload key is additional_services, null when the boat has no extras:
+            // requiring one would discard every cached answer, as "additionals" did.
+            [],
             ['expand' => ['service_additional_services']]
         );
 
@@ -5606,7 +5665,7 @@ final class ShortcodeRegistry
 
         if ($images === null && $boatId !== '') {
             try {
-                $remoteResult = (new Cache())->getServiceImages('boats', $boatId, self::getLanguage());
+                $remoteResult = Cache::forRendering()->getServiceImages('boats', $boatId, self::getLanguage());
                 $remoteImages = $remoteResult['data'] ?? null;
                 if (is_array($remoteImages) && $remoteImages !== []) {
                     $images = $remoteImages;
@@ -5924,8 +5983,13 @@ final class ShortcodeRegistry
 
         $language = self::getLanguage();
 
-        $cache  = new Cache();
-        $result = $cache->getServiceVideos('boats', (string) $identifier, $language);
+        try {
+            $result = Cache::forRendering()->getServiceVideos('boats', (string) $identifier, $language);
+        } catch (\Throwable $e) {
+            Cache::logRenderFailure('service_videos', $e, ['boat' => (string) $identifier, 'language' => $language]);
+
+            return '';
+        }
 
         $videos = is_array($result['data'] ?? null) ? $result['data'] : [];
         if ($videos === []) {

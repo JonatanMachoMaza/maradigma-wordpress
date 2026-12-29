@@ -9,6 +9,7 @@ use Elementor\Group_Control_Background;
 use Elementor\Group_Control_Border;
 use Elementor\Group_Control_Box_Shadow;
 use Elementor\Group_Control_Typography;
+use Maradigma\Integrations\Elementor\ElementorIntegration;
 
 /**
  * Elementor widget: Maradigma Boat Book Now
@@ -1615,7 +1616,7 @@ final class BoatBookNowWidget extends BaseSingleBoatWidget
          *    render the real booking widget/shortcode.
          */
         if ($boatId !== '') {
-            echo '<div class="md-booking-widget-shell">';
+            $unavailableReadsBefore = \Maradigma\Cache::unavailableReads();
 
             $bookingHtml = \Maradigma\ShortcodeRegistry::renderBoatBooking([
                 'id'                      => $boatId,
@@ -1630,6 +1631,16 @@ final class BoatBookNowWidget extends BaseSingleBoatWidget
                 'free_additional_label'   => $freeAdditionalLabel,
                 'buttons_position'        => $buttonsPosition,
             ]);
+
+            // Nothing to book with for visitors. If the API failed, the editor is told why it is blank.
+            if (
+                trim($bookingHtml) === ''
+                && ElementorIntegration::tellEditorAboutApiFailure($unavailableReadsBefore)
+            ) {
+                return;
+            }
+
+            echo '<div class="md-booking-widget-shell">';
 
             // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Booking renderer returns plugin-generated markup with escaped attributes and content.
             echo $bookingHtml;

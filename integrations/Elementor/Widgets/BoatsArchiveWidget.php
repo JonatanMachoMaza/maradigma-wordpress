@@ -10,6 +10,8 @@ use Elementor\Repeater;
 use Elementor\Group_Control_Typography;
 use Elementor\Group_Control_Border;
 use Elementor\Group_Control_Box_Shadow;
+use Maradigma\Cache;
+use Maradigma\Integrations\Elementor\ElementorIntegration;
 use Maradigma\ShortcodeRegistry;
 
 /**
@@ -2157,10 +2159,14 @@ final class BoatsArchiveWidget extends Widget_Base
             $pushed = true;
         }
 
+        $unavailableReadsBefore = Cache::unavailableReads();
+
         try {
             echo '<div class="' . \esc_attr(\implode(' ', $wrapperClasses)) . '">';
             // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Shortcode renderer returns plugin-generated markup with escaped attributes/content, including form controls.
             echo ShortcodeRegistry::renderBoatsListing($atts);
+            // Boats or part of their data missing because the API failed: the editor is told, visitors are not.
+            ElementorIntegration::tellEditorAboutApiFailure($unavailableReadsBefore);
             echo '</div>';
         } finally {
             if ($pushed) {

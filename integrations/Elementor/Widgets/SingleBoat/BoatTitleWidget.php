@@ -8,6 +8,7 @@ namespace Maradigma\Integrations\Elementor\Widgets\SingleBoat;
 use Elementor\Controls_Manager;
 use Elementor\Group_Control_Text_Shadow;
 use Elementor\Group_Control_Typography;
+use Maradigma\Integrations\Elementor\ElementorIntegration;
 
 /**
  * Elementor widget: Maradigma Boat Title
@@ -296,8 +297,13 @@ final class BoatTitleWidget extends BaseSingleBoatWidget
             'separator'             => (string) $this->get_settings_for_display('separator'),
         ];
 
+        $unavailableReadsBefore = \Maradigma\Cache::unavailableReads();
+
         $title = \Maradigma\ShortcodeRegistry::renderBoatTitle($atts);
         if ($title === '') {
+            // No title for visitors. If the API failed, the editor is told why it is blank.
+            ElementorIntegration::tellEditorAboutApiFailure($unavailableReadsBefore);
+
             return;
         }
 

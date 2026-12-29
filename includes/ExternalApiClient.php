@@ -57,6 +57,18 @@ class ExternalApiClient {
         'website_urls',
     ];
 
+    /**
+     * The API as a whole is not answering: no response, a gateway in front of
+     * it failing (502, 503, 504) or a request to slow down (429). Asking again
+     * right away would only wait once more.
+     */
+    public const FAILURE_UNREACHABLE = 'unreachable';
+    /**
+     * The API failed on this request (a 500, a body that is not JSON); the
+     * next request may well work.
+     */
+    public const FAILURE_SERVER_ERROR = 'server_error';
+
     private string $baseUrl;
     private string $publicKey;   // X-API-KEY
     private string $secretKey;   // para X-SIGNATURE (HMAC-SHA256)
@@ -64,6 +76,9 @@ class ExternalApiClient {
     private string $language;
     private int $defaultTimeout;
     private int $lastStatusCode = 0;
+
+    /** @var array{kind:string,status:int,detail:string}|null */
+    private ?array $lastFailure = null;
 
     /**
      * Initializes the external API client.
@@ -112,6 +127,31 @@ class ExternalApiClient {
     public function getLastStatusCode(): int
     {
         return $this->lastStatusCode;
+    }
+
+    /**
+     * Why the last request gave no usable answer, or null when it gave one.
+     *
+     * A client error (4xx) is an answer: the API saying that a boat does not
+     * exist is not a failure of the API. The detail never carries the response
+     * body, the request or the credentials, so it can be logged as it is.
+     *
+     * @return array{kind:string,status:int,detail:string}|null
+     */
+    public function getLastFailure(): ?array
+    {
+        return $this->lastFailure;
+    }
+
+    private function noteFailure(string $kind, int $statusCode, string $detail): void
+    {
+        $detail = trim(wp_strip_all_tags($detail));
+
+        $this->lastFailure = [
+            'kind'   => $kind,
+            'status' => $statusCode,
+            'detail' => function_exists('mb_substr') ? mb_substr($detail, 0, 200) : substr($detail, 0, 200),
+        ];
     }
 
     /**
@@ -297,6 +337,10 @@ class ExternalApiClient {
      */
     public function getBoatsList(array $filters = []): array
     {
+        // This method reports failures in its result instead of throwing: a
+        // failure left by an earlier request must not be read as its own.
+        $this->lastFailure = null;
+
         // Enforce boats catalog if missing
         if (!isset($filters['id_group']) || (string)$filters['id_group'] === '') {
             $filters['id_group'] = 'boats';
@@ -619,6 +663,7 @@ class ExternalApiClient {
         ?int $timeout = null
     ): array {
         $this->lastStatusCode = 0;
+        $this->lastFailure = null;
         $url     = $this->buildUrl($path, $query);
         $headers = $this->buildHeaders($rawBody, $contentType);
 
@@ -635,6 +680,8 @@ class ExternalApiClient {
         $response = wp_remote_request($url, $args);
 
         if (is_wp_error($response)) {
+            $this->noteFailure(self::FAILURE_UNREACHABLE, 0, 'HTTP request error: ' . $response->get_error_message());
+
             throw new \RuntimeException('HTTP request error: ' . esc_html($response->get_error_message()));
         }
 
@@ -642,6 +689,19 @@ class ExternalApiClient {
         $this->lastStatusCode = $statusCode;
         $body       = (string) wp_remote_retrieve_body($response);
         $decoded = json_decode($body, true);
+
+        if (!is_array($decoded) || $statusCode >= 500 || $statusCode === 429) {
+            $this->noteFailure(
+                in_array($statusCode, [0, 429, 502, 503, 504], true)
+                    ? self::FAILURE_UNREACHABLE
+                    : self::FAILURE_SERVER_ERROR,
+                $statusCode,
+                is_array($decoded)
+                    ? sprintf('HTTP %d', $statusCode)
+                    : sprintf('Invalid JSON response (%d)', $statusCode)
+            );
+        }
+
         if (!is_array($decoded)) {
             Debugger::log('external-api', 'invalid_json_response', [
                 'method' => strtoupper($method),

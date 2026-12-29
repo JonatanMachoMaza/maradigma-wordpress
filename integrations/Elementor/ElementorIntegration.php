@@ -8,6 +8,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+use Maradigma\Cache;
 use Maradigma\Support\Logger;
 
 /**
@@ -15,6 +16,64 @@ use Maradigma\Support\Logger;
  */
 final class ElementorIntegration
 {
+    /**
+     * True when Elementor is painting for someone who edits the page: the
+     * editor or its preview. Visitors never get here.
+     */
+    public static function isEditorOrPreview(): bool
+    {
+        if (!\did_action('elementor/loaded') || !\class_exists('\\Elementor\\Plugin')) {
+            return false;
+        }
+
+        try {
+            $plugin = \Elementor\Plugin::instance();
+
+            if (isset($plugin->editor) && \method_exists($plugin->editor, 'is_edit_mode') && $plugin->editor->is_edit_mode()) {
+                return true;
+            }
+
+            if (isset($plugin->preview) && \method_exists($plugin->preview, 'is_preview_mode') && $plugin->preview->is_preview_mode()) {
+                return true;
+            }
+        } catch (\Throwable $e) {
+            // Ignore - just treat as non-editor context.
+        }
+
+        return false;
+    }
+
+    /**
+     * Prints the notice box of the Maradigma widgets.
+     */
+    public static function renderNotice(string $message): void
+    {
+        echo '<div class="maradigma-elementor-notice" style="padding:10px 12px;border:1px solid #e5e5e5;background:#fff;border-radius:6px;">';
+        echo '<strong style="display:block;margin:0 0 4px;">' . \esc_html__('Maradigma', 'maradigma') . '</strong>';
+        echo '<span>' . \esc_html($message) . '</span>';
+        echo '</div>';
+    }
+
+    /**
+     * Tells the editor that a widget is blank, or short of part of its data,
+     * because the API failed and no earlier answer was at hand. Visitors are
+     * told nothing.
+     *
+     * @param int $unavailableReadsBefore Cache::unavailableReads() before the widget asked for its data.
+     *
+     * @return bool Whether the notice was printed.
+     */
+    public static function tellEditorAboutApiFailure(int $unavailableReadsBefore): bool
+    {
+        if (Cache::unavailableReads() <= $unavailableReadsBefore || !self::isEditorOrPreview()) {
+            return false;
+        }
+
+        self::renderNotice((string) \__('Unable to load boat data from Maradigma.', 'maradigma'));
+
+        return true;
+    }
+
     /**
      * Registers the component's WordPress hooks.
      */

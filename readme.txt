@@ -4,7 +4,7 @@ Tags: boat rental, yacht charter, booking, availability, fleet management
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.1.214
+Stable tag: 0.1.215
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -158,6 +158,12 @@ The repository includes `package.json`, `package-lock.json`, and the Vite config
 6. Boat synchronization workflow and status.
 
 == Changelog ==
+
+= 0.1.215 =
+* Boat pages and boat listings keep working when the Maradigma service cannot be reached. They show the last information received instead of an error.
+* When there is no earlier information to show, the boat details are left out of the page until the service answers again.
+* Elementor and the block editor open normally in that situation, and tell the page author when a boat block is empty because the service could not be reached.
+* The additional services of a boat are kept between visits in the shortcode and the block, instead of being requested again on every visit.
 
 = 0.1.214 =
 * Booking form: customers can enter promotional codes. Maradigma checks the code and the discount appears in the price.
@@ -435,6 +441,9 @@ The repository includes `package.json`, `package-lock.json`, and the Vite config
 * Improved readme documentation for the current feature set.
 
 == Upgrade Notice ==
+
+= 0.1.215 =
+Boat pages keep working when the Maradigma service cannot be reached.
 
 = 0.1.214 =
 Adds promotional codes, hourly rentals, menus per passenger and tickets to the booking form, and confirms bookings only after payment.

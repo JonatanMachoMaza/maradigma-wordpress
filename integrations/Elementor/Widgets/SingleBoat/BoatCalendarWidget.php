@@ -193,6 +193,11 @@ final class BoatCalendarWidget extends BaseSingleBoatWidget
         $ctx = $this->resolveContext([]);
 
         if (!($ctx['ok'] ?? false) || !is_array($ctx['data'] ?? null)) {
+            if (!empty($ctx['unavailable'])) {
+                // The API failed: resolveContext() already told the editor, and visitors get no calendar.
+                return;
+            }
+
             echo '<div class="maradigma-boat-calendar maradigma-boat-calendar--empty">';
             echo esc_html__('Boat context not available.', 'maradigma');
             echo '</div>';

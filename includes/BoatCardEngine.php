@@ -948,7 +948,7 @@ final class BoatCardEngine
         }
 
         try {
-            $cache = new \Maradigma\Cache();
+            $cache = \Maradigma\Cache::forRendering();
             $result = $cache->getServiceImages('boats', $boatId, $language);
         } catch (\Throwable $e) {
             return '';
