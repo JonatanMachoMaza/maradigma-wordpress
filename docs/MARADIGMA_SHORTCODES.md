@@ -99,7 +99,7 @@ These attributes control **frontend UI** (filters form) and do not necessarily c
 | Key | What the visitor sees | URL parameter (`allow_url_filters="1"`) |
 |---|---|---|
 | `term` | Text search (model, trade name, builder, reference) | `md_term` |
-| `date_start` / `date_end` | Dates. With `date_picker_mode="range"` they are one range input | `md_date_start`, `md_date_end` |
+| `date_start` / `date_end` | Dates and time of day (full day, morning or afternoon). With `date_picker_mode="range"` they are one range input | `md_date_start`, `md_date_end`, `md_day_part` |
 | `boat_capacity` | Minimum passengers, `− / +` selector (`0` = no filter) | `md_boat_capacity` |
 | `boat_cabins` | Minimum cabins, `− / +` selector (`0` = no filter) | `md_boat_cabins` |
 | `boat_bathrooms` | Minimum bathrooms, `− / +` selector (`0` = no filter) | `md_boat_bathrooms` |
@@ -144,6 +144,7 @@ Below is a practical subset most commonly used by webmasters:
 | `term` | string | `sunseeker` | Text search on model, trade name, builder and reference (not places: use `destination`) |
 | `order_by` | int | `1` | `0=fleet order (the order you set in Maradigma, default), 1=price asc, 2=price desc, 6=length asc, 5=length desc, 4=newest first`. Value `3` is the API's "featured" sort and puts featured boats **last**, so the selectors no longer offer it: for a featured section use `featured="1"`, and to show them first move them to the top of your fleet order in Maradigma |
 | `date_start` / `date_end` | `Y-m-d` | `2026-06-01` | Availability range |
+| `day_part` | full_day, morning, afternoon | morning | Optional. Use identical dates for morning and afternoon. Full day accepts a range. Without dates the catalog ignores this filter. |
 | `ignore_date_range` | bool | `true` | No effect through the external API; leave the dates out instead |
 | `min_price` / `max_price` | float | `500` / `1500` | Price range |
 | `featured` | bool/int | `1` | Featured boats only |
@@ -218,6 +219,9 @@ Examples:
 - `?md_featured=1`
 - `?md_ins_book=1`
 - `?md_date_start=2026-06-01&md_date_end=2026-06-07`
+- `?md_date_start=2026-06-01&md_date_end=2026-06-01&md_day_part=morning`
+
+Search forms with dates include the time selector automatically. Enable URL filters on the results listing. Half-day searches require API support for the selected time slot on every boat. An unverified results page is discarded.
 - `?md_page=2`
 
 The UI form also uses `md_*` names so the listing and filters stay in sync.

@@ -4,7 +4,7 @@ Tags: boat rental, yacht charter, booking, availability, fleet management
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.1.215
+Stable tag: 0.1.216
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -158,6 +158,11 @@ The repository includes `package.json`, `package-lock.json`, and the Vite config
 6. Boat synchronization workflow and status.
 
 == Changelog ==
+
+= 0.1.216 =
+* Visitors can search for boats for a full day, a morning or an afternoon. Half-day searches use one date and each boat's own schedule.
+* Search forms and boat listings keep the selected time of day when visitors change pages or share a search link.
+* Boat cards show the total for the selected period, including taxes and mandatory extras. The listing omits unverified half-day availability.
 
 = 0.1.215 =
 * Boat pages and boat listings keep working when the Maradigma service cannot be reached. They show the last information received instead of an error.
@@ -441,6 +446,9 @@ The repository includes `package.json`, `package-lock.json`, and the Vite config
 * Improved readme documentation for the current feature set.
 
 == Upgrade Notice ==
+
+= 0.1.216 =
+Visitors can filter boats by full day, morning or afternoon and see the total price for the selected period.
 
 = 0.1.215 =
 Boat pages keep working when the Maradigma service cannot be reached.

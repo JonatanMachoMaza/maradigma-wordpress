@@ -5596,3 +5596,15 @@ msgstr "Diese Abfahrt wurde geändert. Bitte prüfen Sie die Uhrzeit und wählen
 
 msgid "These tickets cannot be booked online right now. Please choose another departure."
 msgstr "Diese Tickets können derzeit nicht online gebucht werden. Bitte wählen Sie eine andere Abfahrt."
+
+msgid "Full day"
+msgstr "Ganzer Tag"
+
+msgid "Morning"
+msgstr "Vormittag"
+
+msgid "Afternoon"
+msgstr "Nachmittag"
+
+msgid "Time of day"
+msgstr "Tageszeit"

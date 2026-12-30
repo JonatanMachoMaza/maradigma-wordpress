@@ -5596,3 +5596,15 @@ msgstr "Dit vertrek is gewijzigd. Controleer de tijd en kies het opnieuw."
 
 msgid "These tickets cannot be booked online right now. Please choose another departure."
 msgstr "Deze tickets zijn nu niet online te boeken. Kies een ander vertrek."
+
+msgid "Full day"
+msgstr "Hele dag"
+
+msgid "Morning"
+msgstr "Ochtend"
+
+msgid "Afternoon"
+msgstr "Middag"
+
+msgid "Time of day"
+msgstr "Dagdeel"

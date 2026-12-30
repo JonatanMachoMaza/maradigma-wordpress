@@ -1317,12 +1317,8 @@ final class GutenbergIntegration
         $maxPrice = isset($_GET['max_price'])
             ? \sanitize_text_field((string) \wp_unslash($_GET['max_price']))
             : '';
-        $dateStart = isset($_GET['date_start'])
-            ? \sanitize_text_field((string) \wp_unslash($_GET['date_start']))
-            : '';
-        $dateEnd = isset($_GET['date_end'])
-            ? \sanitize_text_field((string) \wp_unslash($_GET['date_end']))
-            : '';
+        $dateStart = \Maradigma\Support\DayPart::queryValue('date_start');
+        $dateEnd = \Maradigma\Support\DayPart::queryValue('date_end');
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
 
         \ob_start();
@@ -1355,14 +1351,15 @@ final class GutenbergIntegration
             <?php endif; ?>
 
             <?php if ($showDates) : ?>
+                <?php echo \Maradigma\Support\DayPart::control(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
                 <div class="maradigma-search-field">
                     <label><?php echo \esc_html__('Start date', 'maradigma'); ?></label>
-                    <input type="date" name="date_start" value="<?php echo \esc_attr($dateStart); ?>" />
+                    <input type="date" name="md_date_start" value="<?php echo \esc_attr($dateStart); ?>" />
                 </div>
 
                 <div class="maradigma-search-field">
                     <label><?php echo \esc_html__('End date', 'maradigma'); ?></label>
-                    <input type="date" name="date_end" value="<?php echo \esc_attr($dateEnd); ?>" />
+                    <input type="date" name="md_date_end" value="<?php echo \esc_attr($dateEnd); ?>" />
                 </div>
             <?php endif; ?>
 

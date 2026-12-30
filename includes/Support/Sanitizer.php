@@ -307,6 +307,13 @@ final class Sanitizer
         // price-min/price-max over min_price/max_price, which would hide a visitor's value.
         unset($filters['service_name'], $filters['price-min'], $filters['price-max'], $filters['boat_lenght']);
 
+        if (empty($filters['date_start']) && empty($filters['date_end'])) {
+            unset($filters['day_part']);
+        } elseif (isset($filters['day_part'])) {
+            $filters['only_calendarization'] = true;
+            unset($filters['ignore_date_range']);
+        }
+
         // Stable ordering for cache keys
         \ksort($filters);
 
@@ -451,6 +458,10 @@ final class Sanitizer
         // Departure location token: destination:{id} or port:{id}
         if ($type === 'location') {
             return self::normalizeLocationToken($value);
+        }
+
+        if ($type === 'day_part') {
+            return \in_array($value, DayPart::VALUES, true) ? $value : null;
         }
 
         // Date validation

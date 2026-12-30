@@ -519,6 +519,22 @@ final class BoatsArchiveWidget extends Widget_Base
             'placeholder' => ',',
         ]);
 
+        $this->add_control('day_part', [
+            'label' => \esc_html__('Time of day', 'maradigma'),
+            'type' => Controls_Manager::SELECT,
+            'options' => ['' => \esc_html__('Default', 'maradigma')] + \Maradigma\Support\DayPart::labels(),
+            'default' => '',
+        ]);
+
+        foreach (['date_start' => \esc_html__('Start date', 'maradigma'), 'date_end' => \esc_html__('End date', 'maradigma')] as $key => $label) {
+            $this->add_control($key, [
+                'label' => $label,
+                'type' => Controls_Manager::DATE_TIME,
+                'picker_options' => ['enableTime' => false, 'dateFormat' => 'Y-m-d'],
+                'default' => '',
+            ]);
+        }
+
         $this->add_control('date_picker_mode', [
             'label'   => \esc_html__('Date selector', 'maradigma'),
             'type'    => Controls_Manager::SELECT,
@@ -2124,8 +2140,9 @@ final class BoatsArchiveWidget extends Widget_Base
             'min_price'        => $minPrice,
             'max_price'        => $maxPrice,
 
-            'date_start'       => '',
-            'date_end'         => '',
+            'day_part'         => (string) ($settings['day_part'] ?? ''),
+            'date_start'       => (string) ($settings['date_start'] ?? ''),
+            'date_end'         => (string) ($settings['date_end'] ?? ''),
 
             'boat_type_id'     => (string) ($settings['boat_type_id'] ?? ''),
             'destination'      => (string) ($settings['destination'] ?? ''),

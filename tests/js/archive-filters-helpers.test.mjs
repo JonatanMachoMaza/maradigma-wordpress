@@ -6,6 +6,7 @@ import {
   buildBrowserUrl,
   buildSkipperOptionValue,
   isArchiveUiConfigParam,
+  isHalfDay,
   stepStepperValue,
 } from "../../assets/js/frontend/archive-filters-helpers.mjs";
 
@@ -97,4 +98,15 @@ test("maps the skipper choices to boat_skipper_option codes", () => {
   assert.equal(buildSkipperOptionValue(true, true, "0,2", "1,2"), "");
   assert.equal(buildSkipperOptionValue(false, false, "0,2", "1,2"), "");
   assert.equal(buildSkipperOptionValue(true, false, undefined, undefined), "");
+});
+
+test("day parts and dates survive pagination and clear together on reset", () => {
+  const values = { md_date_start: "2027-05-01", md_date_end: "2027-05-01", md_day_part: "morning", md_page: "2" };
+  const page = buildBrowserUrl(PAGE + "?day_part=afternoon&md_page=1", { ...values, md_date_range: "1 - 4 May" });
+  assert.deepEqual(Object.fromEntries(new URL(page).searchParams), values);
+  assert.equal(new URL(buildBrowserUrl(page, {})).search, "");
+  assert.equal(isHalfDay("morning"), true);
+  assert.equal(isHalfDay("afternoon"), true);
+  assert.equal(isHalfDay("full_day"), false);
+  assert.equal(isHalfDay(""), false);
 });

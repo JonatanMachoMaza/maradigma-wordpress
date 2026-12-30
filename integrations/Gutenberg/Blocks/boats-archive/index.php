@@ -54,6 +54,7 @@ final class BoatsArchiveBlock
             'destination',
             'builders',
             'gc_type',
+            'day_part',
             'date_start',
             'date_end',
             'search_own_managment',

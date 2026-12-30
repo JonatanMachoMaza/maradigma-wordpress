@@ -5671,3 +5671,15 @@ msgstr "This departure has changed. Please check the time and choose it again."
 
 msgid "These tickets cannot be booked online right now. Please choose another departure."
 msgstr "These tickets cannot be booked online right now. Please choose another departure."
+
+msgid "Full day"
+msgstr "Full day"
+
+msgid "Morning"
+msgstr "Morning"
+
+msgid "Afternoon"
+msgstr "Afternoon"
+
+msgid "Time of day"
+msgstr "Time of day"

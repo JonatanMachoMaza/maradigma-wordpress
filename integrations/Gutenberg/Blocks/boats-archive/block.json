@@ -150,6 +150,10 @@
       "type": "string",
       "default": ""
     },
+    "day_part": {
+      "type": "string",
+      "default": ""
+    },
     "date_start": {
       "type": "string",
       "default": ""

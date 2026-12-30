@@ -1666,6 +1666,7 @@
                 builders_labels_json: { type: 'string', default: '' },
                 ids_gi_labels_json: { type: 'string', default: '' },
                 gc_type: { type: 'string', default: '' },
+                day_part: { type: 'string', default: '' },
                 date_start: { type: 'string', default: '' },
                 date_end: { type: 'string', default: '' },
                 search_own_managment: { type: 'string', default: '' },
@@ -1802,6 +1803,12 @@
                         { key: 'boat_type_id', label: __('Boat type', 'maradigma'), type: 'remote-combobox', source: 'boat_types', labelKey: 'boat_type_id_label' },
                         { key: 'destination', label: __('Destination', 'maradigma'), type: 'remote-combobox', source: 'destinations', labelKey: 'destination_label' },
                         { key: 'builders', label: __('Builders', 'maradigma'), type: 'remote-token-field', source: 'builders', labelsKey: 'builders_labels_json', placeholder: __('Search builders…', 'maradigma') },
+                        { key: 'day_part', label: __('Time of day', 'maradigma'), type: 'select', options: [
+                            { label: __('Default', 'maradigma'), value: '' },
+                            { label: __('Full day', 'maradigma'), value: 'full_day' },
+                            { label: __('Morning', 'maradigma'), value: 'morning' },
+                            { label: __('Afternoon', 'maradigma'), value: 'afternoon' }
+                        ] },
                         { key: 'date_start', label: __('Start date', 'maradigma'), inputType: 'date' },
                         { key: 'date_end', label: __('End date', 'maradigma'), inputType: 'date' }
                     ]

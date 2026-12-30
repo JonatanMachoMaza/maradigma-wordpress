@@ -5672,3 +5672,15 @@ msgstr "Aquesta sortida ha canviat. Comprova l’hora i torna-la a triar."
 
 msgid "These tickets cannot be booked online right now. Please choose another departure."
 msgstr "Aquests tiquets no es poden reservar en línia ara mateix. Tria una altra sortida."
+
+msgid "Full day"
+msgstr "Dia complet"
+
+msgid "Morning"
+msgstr "Matí"
+
+msgid "Afternoon"
+msgstr "Tarda"
+
+msgid "Time of day"
+msgstr "Franja horària"

@@ -341,6 +341,22 @@ class ExternalApiClient {
         // failure left by an earlier request must not be read as its own.
         $this->lastFailure = null;
 
+        $part = $filters['day_part'] ?? '';
+        if ($part === '' || (empty($filters['date_start']) && empty($filters['date_end']))) {
+            $part = '';
+            unset($filters['day_part']);
+        } elseif (!\in_array($part, \Maradigma\Support\DayPart::VALUES, true)) {
+            return ['success' => false, 'data' => [], 'error' => 'Invalid day part.'];
+        } else {
+            $start = \Maradigma\Support\BookingSelection::date($filters['date_start'] ?? null);
+            $end = \Maradigma\Support\BookingSelection::date($filters['date_end'] ?? null);
+            if (!$start || !$end || $end < $start || (\Maradigma\Support\DayPart::isHalf($part) && $start !== $end)) {
+                return ['success' => false, 'data' => [], 'error' => 'Invalid dates for day part.'];
+            }
+            $filters['only_calendarization'] = true;
+            unset($filters['ignore_date_range']);
+        }
+
         // Enforce boats catalog if missing
         if (!isset($filters['id_group']) || (string)$filters['id_group'] === '') {
             $filters['id_group'] = 'boats';
@@ -388,6 +404,25 @@ class ExternalApiClient {
             $data   = (isset($apiResponse['data']) && is_array($apiResponse['data'])) ? $apiResponse['data'] : null;
 
             if ($status === 'success' && is_array($data)) {
+                if ($part !== '') {
+                    // A legacy server's unfiltered page and its pagination totals are unsafe.
+                    foreach ((array) ($data['search_result'] ?? []) as $index => $row) {
+                        if (\Maradigma\Support\DayPart::isHalf($part)
+                            && !\Maradigma\Support\DayPart::matches($row['selected_time_slot'] ?? null, $part)) {
+                            return ['success' => false, 'data' => [], 'error' => 'Unverified time slot.'];
+                        }
+                        // Some dated summaries omit the flag used by card templates. Never fall
+                        // back to the catalog price for an explicitly selected rental period.
+                        $summary = $row['summary'] ?? [];
+                        $total = $summary['summary_total'] ?? null;
+                        if (!is_numeric($total) || !is_finite((float) $total) || (float) $total < 0
+                            || (array_key_exists('found_price_daterange', $summary)
+                                && !filter_var($summary['found_price_daterange'], FILTER_VALIDATE_BOOLEAN))) {
+                            return ['success' => false, 'data' => [], 'error' => 'Unverified day part price.'];
+                        }
+                        $data['search_result'][$index]['summary']['found_price_daterange'] = true;
+                    }
+                }
                 // Asegura shape estable y valores numéricos
                 $normalized = [
                     'search_result'    => is_array($data['search_result'] ?? null) ? $data['search_result'] : [],

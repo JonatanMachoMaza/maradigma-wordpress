@@ -590,6 +590,17 @@ final class BoatCardEngine
         // Core
         $out['id']        = $id;
         $out['name']      = $name;
+        if ($url !== '' && $url !== '#' && !empty($context['day_part']) && !empty($context['date_start'])) {
+            $params = [
+                'md_date_start' => $context['date_start'],
+                'md_date_end' => $context['date_end'] ?? '',
+                'md_day_part' => $context['day_part'],
+            ];
+            if (\Maradigma\Support\DayPart::isHalf($context['day_part'])) {
+                $params['md_time_slot'] = (int) ($boat['selected_time_slot']['id'] ?? 0);
+            }
+            $url = \add_query_arg($params, $url);
+        }
         $out['url']       = $url;
         $out['slug']      = $slug;
         $out['reference'] = $reference;

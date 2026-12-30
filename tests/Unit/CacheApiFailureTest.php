@@ -198,6 +198,100 @@ final class CacheApiFailureTest extends TestCase
         self::assertTrue(Cache::isStale($result));
     }
 
+    public function testDayPartCacheSeparatesSlotsAndPagesAndRejectsLegacyAvailability(): void
+    {
+        $date = ['date_start' => '2027-07-01', 'date_end' => '2027-07-01', 'limit_services' => 1];
+        $cache = Cache::forRendering($this->client());
+        $this->apiAnswers(['status' => 'success', 'data' => [
+            'search_result' => [['id' => 10, 'summary' => ['summary_total' => 650]]], 'total_results' => 1,
+        ]]);
+        self::assertTrue($cache->getBoatsList($date)['success']);
+        self::assertTrue($cache->getBoatsList($date + ['day_part' => 'full_day'])['success']);
+        $morning = $date + ['day_part' => 'morning'];
+        self::assertFalse($cache->getBoatsList($morning)['success']);
+
+        foreach ([['morning', 0, 3], ['afternoon', 0, 7], ['morning', 1, 21]] as [$part, $offset, $id]) {
+            $slot = ['id' => $id, 'start_time' => '09:30:00', 'duration' => 210, 'slot_type' => $part];
+            $row = ['id' => $id, 'selected_time_slot' => $slot, 'base_price_total' => 999,
+                'summary' => ['found_price_daterange' => true, 'summary_total' => 180 + $id]];
+            $this->apiAnswers(['status' => 'success', 'data' => ['search_result' => [$row], 'total_results' => 2]]);
+            $page = $cache->getBoatsList($date + ['day_part' => $part, 'offset_services' => $offset]);
+            self::assertSame([$row], $page['data']['search_result']);
+            self::assertSame(2, $page['data']['total_results']);
+        }
+
+        $this->apiDown();
+        self::assertSame(3, $cache->getBoatsList($morning + ['offset_services' => 0])['data']['search_result'][0]['id']);
+        $this->laterRequest(3600);
+        self::assertFalse(Cache::forRendering($this->client())->getBoatsList($morning + ['offset_services' => 0])['success']);
+    }
+
+    public function testExplicitDayPartUsesTheDatedTotalEvenWithoutTheLegacyFlag(): void
+    {
+        $client = $this->client();
+        $range = ['date_start' => '2027-07-14', 'date_end' => '2027-07-14'];
+        $row = ['id' => 12, 'base_price_total' => 999];
+        foreach ([['summary_total' => 650], [], ['summary_total' => 'abc'],
+            ['summary_total' => 650, 'found_price_daterange' => false]] as $summary) {
+            $this->apiAnswers(['status' => 'success', 'data' => [
+                'search_result' => [$row + ['summary' => $summary]], 'total_results' => 1,
+            ]]);
+            $plain = $client->getBoatsList($range);
+            self::assertSame($summary, $plain['data']['search_result'][0]['summary']);
+            $page = $client->getBoatsList($range + ['day_part' => 'full_day']);
+            if ($summary === ['summary_total' => 650]) {
+                $price = $page['data']['search_result'][0]['summary'];
+                self::assertTrue($price['found_price_daterange']);
+                self::assertSame(650, $price['summary_total']);
+            } else {
+                self::assertFalse($page['success']);
+            }
+        }
+    }
+
+    public function testDayPartOnlyTravelsWithDatesAndCalendarAvailability(): void
+    {
+        $client = $this->client();
+        $this->apiAnswers(['status' => 'success', 'data' => ['search_result' => [], 'total_results' => 0]]);
+        $range = ['date_start' => '2027-07-01', 'date_end' => '2027-07-08'];
+        foreach ([$range, ['day_part' => 'morning'], ['day_part' => 'full_day'] + $range,
+            ['day_part' => 'afternoon', 'date_end' => '2027-07-01'] + $range] as $i => $filters) {
+            self::assertTrue($client->getBoatsList($filters)['success']);
+            $call = $GLOBALS['maradigmaTest']['httpCalls'][$i];
+            self::assertStringEndsWith('/search-services', $call['url']);
+            self::assertSame('POST', $call['args']['method']);
+            parse_str($call['args']['body'], $body);
+            self::assertSame('boats', $body['id_group']);
+            if ($i < 2) {
+                self::assertArrayNotHasKey('day_part', $body);
+            } else {
+                self::assertSame($filters['day_part'], $body['day_part']);
+                self::assertSame($filters['date_end'], $body['date_end']);
+                self::assertSame('1', $body['only_calendarization']);
+            }
+        }
+        self::assertFalse($client->getBoatsList(['day_part' => 'full_day', 'date_start' => '2027-07-01'])['success']);
+        self::assertSame(4, $this->httpCalls());
+    }
+
+    public function testHalfDaysRequireOneDateAndMatchingValidSlot(): void
+    {
+        $client = $this->client();
+        $filters = ['day_part' => 'afternoon', 'date_start' => '2027-07-01'];
+        foreach (['', '2027-07-02', '2027-02-30'] as $end) {
+            self::assertFalse($client->getBoatsList($filters + ['date_end' => $end])['success']);
+        }
+        self::assertSame(0, $this->httpCalls());
+
+        $slot = ['id' => 42, 'start_time' => '15:30:00', 'duration' => 180, 'slot_type' => 'afternoon'];
+        foreach ([['slot_type' => 'morning'], ['id' => 0], ['start_time' => '29:01:00'], ['duration' => -5]] as $bad) {
+            $this->apiAnswers(['status' => 'success', 'data' => [
+                'search_result' => [['selected_time_slot' => $bad + $slot, 'summary' => ['summary_total' => 200]]], 'total_results' => 1,
+            ]]);
+            self::assertFalse($client->getBoatsList($filters + ['date_end' => '2027-07-01'])['success']);
+        }
+    }
+
     public function testAListingFallsBackToItsLastGoodAnswerButADatedSearchDoesNot(): void
     {
         $filters = ['id_group' => 'boats', 'limit_services' => 10, 'offset_services' => 0, 'term' => 'visitor words'];

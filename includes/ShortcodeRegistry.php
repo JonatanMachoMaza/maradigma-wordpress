@@ -104,6 +104,13 @@ final class ShortcodeRegistry
         // Dates (availability)
         // ─────────────────────────────────────────────
         [
+            'attr' => 'day_part',
+            'type' => 'day_part',
+            'default' => '',
+            'description' => 'Franja de disponibilidad.',
+            'notes' => 'full_day, morning o afternoon. Para media jornada se requiere una sola fecha.',
+        ],
+        [
             'attr' => 'date_start',
             'type' => 'Y-m-d',
             'default' => '',
@@ -1604,6 +1611,7 @@ final class ShortcodeRegistry
                     break;
 
                 case 'date_start':
+                    echo \Maradigma\Support\DayPart::control($value('day_part')); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
                     if ($dateMode === 'range') {
                         $ds = $value('date_start');
                         $de = $value('date_end');
@@ -1710,7 +1718,7 @@ final class ShortcodeRegistry
             foreach ($publicQuery as $k => $v) {
                 $k = (string) $k;
 
-                if ($k === 'md_page') {
+                if (\in_array($k, ['md_page', 'date_start', 'date_end', 'day_part'], true)) {
                     continue;
                 }
 
@@ -1723,6 +1731,14 @@ final class ShortcodeRegistry
                 }
 
                 echo '<input type="hidden" name="' . \esc_attr($k) . '" value="' . \esc_attr((string) $v) . '">';
+            }
+
+            $visibleFields = \array_merge($fields, $drawerFields, $rightFields);
+            foreach (['date_start', 'date_end', 'day_part'] as $key) {
+                $control = $key === 'day_part' || ($key === 'date_end' && $dateMode === 'range') ? 'date_start' : $key;
+                if (!\in_array($control, $visibleFields, true) && $value($key) !== '') {
+                    echo '<input type="hidden" name="md_' . \esc_attr($key) . '" value="' . \esc_attr($value($key)) . '">';
+                }
             }
 
             echo '<input type="hidden" name="md_page" value="1">';
@@ -1742,7 +1758,7 @@ final class ShortcodeRegistry
 
                     <?php if ($showReset): ?>
                         <?php
-                        $resetKeys = \array_merge(['md_page', 'md_date_range'], self::ARCHIVE_INTERNAL_URL_ARGS);
+                        $resetKeys = \array_merge(['md_page', 'md_date_range', 'md_date_start', 'md_date_end', 'md_day_part', 'day_part', 'date_start', 'date_end'], self::ARCHIVE_INTERNAL_URL_ARGS);
 
                         foreach (\array_merge($fields, $drawerFields, $rightFields) as $f) {
                             foreach (ArchiveFilterControls::queryParamsForField((string) $f) as $resetKey) {
@@ -2157,6 +2173,7 @@ final class ShortcodeRegistry
             'ids_gi',
             'date_start',
             'date_end',
+            'day_part',
             'tags',
             'boat_cabins',
             'boat_bathrooms',
@@ -2171,7 +2188,7 @@ final class ShortcodeRegistry
         );
 
         // Tags filter by id only (the API has no tag catalogue), so there is no tags control.
-        $uiAllowedKeys = \array_values(\array_diff($allowedKeys, ['tags']));
+        $uiAllowedKeys = \array_values(\array_diff($allowedKeys, ['tags', 'day_part']));
 
         $uiFields = \array_values(\array_intersect($uiFields, $uiAllowedKeys));
         if (empty($uiFields)) {
@@ -2255,6 +2272,12 @@ final class ShortcodeRegistry
             $get = \map_deep(\wp_unslash($_GET), 'sanitize_text_field');
             // phpcs:enable WordPress.Security.NonceVerification.Recommended
 
+            foreach (['date_start', 'date_end', 'day_part'] as $dateKey) {
+                if (isset($get[$dateKey]) && !isset($get['md_' . $dateKey])) {
+                    $get['md_' . $dateKey] = $get[$dateKey];
+                }
+            }
+
             foreach ($queryKeys as $key) {
                 $param = 'md_' . $key;
 
@@ -2333,6 +2356,12 @@ final class ShortcodeRegistry
         $boundsMax = isset($baseAtts['max_price']) ? \trim((string) $baseAtts['max_price']) : '';
 
         $filters = Sanitizer::normalizeBoatsSearchAtts($atts, self::$DOC_SEARCH_BOATS_ATTRS);
+
+        foreach (['date_start', 'date_end', 'day_part'] as $dateKey) {
+            if (isset($filters[$dateKey])) {
+                $uiQuery['md_' . $dateKey] = (string) $filters[$dateKey];
+            }
+        }
 
         $rawPage = '1';
 
@@ -2569,6 +2598,7 @@ final class ShortcodeRegistry
             'boats_base_slug'  => $baseSlug,
             'prefer_wp_images' => !empty($settings['store_boat_images_locally']),
             'current_lang'     => $currentLang,
+            'day_part'         => (string) ($filters['day_part'] ?? ''),
             'date_start'       => \trim((string) ($filters['date_start'] ?? '')),
             'date_end'         => \trim((string) ($filters['date_end'] ?? '')),
         ];
@@ -2760,7 +2790,7 @@ final class ShortcodeRegistry
     {
         unset($baseAtts['ids_gi'], $baseAtts['min_price'], $baseAtts['max_price']);
         $scope = Sanitizer::normalizeBoatsSearchAtts($baseAtts, self::$DOC_SEARCH_BOATS_ATTRS);
-        unset($scope['min_price'], $scope['max_price'], $scope['date_start'], $scope['date_end']);
+        unset($scope['day_part'], $scope['min_price'], $scope['max_price'], $scope['date_start'], $scope['date_end']);
 
         $scope['limit_services']  = 1;
         $scope['offset_services'] = 0;
@@ -3283,6 +3313,7 @@ final class ShortcodeRegistry
             <?php if ($showFilters) : ?>
                 <?php
                 $uiDefaults = [
+                    'day_part' => (string) ($filters['day_part'] ?? ''),
                     'date_start' => (string) ($filters['date_start'] ?? ''),
                     'date_end'   => (string) ($filters['date_end'] ?? ''),
                     'min_price'  => (string) ($filters['min_price'] ?? ''),
@@ -7153,12 +7184,8 @@ final class ShortcodeRegistry
 
         // Public search values are read-only and intentionally preserved in shareable URLs.
         // phpcs:disable WordPress.Security.NonceVerification.Recommended
-        $dateStart = isset($_GET['date_start'])
-            ? sanitize_text_field((string) wp_unslash($_GET['date_start']))
-            : '';
-        $dateEnd = isset($_GET['date_end'])
-            ? sanitize_text_field((string) wp_unslash($_GET['date_end']))
-            : '';
+        $dateStart = \Maradigma\Support\DayPart::queryValue('date_start');
+        $dateEnd = \Maradigma\Support\DayPart::queryValue('date_end');
         $passengers = isset($_GET['passengers']) ? absint(wp_unslash($_GET['passengers'])) : 0;
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
 
@@ -7190,6 +7217,7 @@ final class ShortcodeRegistry
                 <?php endif; ?>
 
                 <?php if ($showDates): ?>
+                <?php echo \Maradigma\Support\DayPart::control(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
                     <div class="maradigma-search-form__field maradigma-search-form__field--date">
                         <label class="screen-reader-text" for="maradigma-search-date-start">
                             <?php echo esc_html__('Start date', 'maradigma'); ?>
@@ -7197,7 +7225,7 @@ final class ShortcodeRegistry
                         <input
                             id="maradigma-search-date-start"
                             type="date"
-                            name="date_start"
+                            name="md_date_start"
                             value="<?php echo esc_attr($dateStart); ?>"
                         />
                     </div>
@@ -7208,7 +7236,7 @@ final class ShortcodeRegistry
                         <input
                             id="maradigma-search-date-end"
                             type="date"
-                            name="date_end"
+                            name="md_date_end"
                             value="<?php echo esc_attr($dateEnd); ?>"
                         />
                     </div>

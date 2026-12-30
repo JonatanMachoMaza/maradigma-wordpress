@@ -5696,3 +5696,15 @@ msgstr "Esta salida ha cambiado. Comprueba la hora y vuelve a elegirla."
 
 msgid "These tickets cannot be booked online right now. Please choose another departure."
 msgstr "Estos tickets no se pueden reservar online ahora mismo. Elige otra salida."
+
+msgid "Full day"
+msgstr "Día completo"
+
+msgid "Morning"
+msgstr "Mañana"
+
+msgid "Afternoon"
+msgstr "Tarde"
+
+msgid "Time of day"
+msgstr "Franja horaria"

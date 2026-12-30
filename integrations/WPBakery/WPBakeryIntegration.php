@@ -287,6 +287,9 @@ final class WPBakeryIntegration
             self::checkbox('ins_book', \__('Instant booking only', 'maradigma')),
             self::number('min_price', \__('Min price', 'maradigma'), ''),
             self::number('max_price', \__('Max price', 'maradigma'), ''),
+            self::dropdown('day_part', \__('Time of day', 'maradigma'), [
+                \__('Default', 'maradigma') => '',
+            ] + \array_flip(\Maradigma\Support\DayPart::labels()), ''),
             self::textfield('date_start', \__('Start date', 'maradigma'), ''),
             self::textfield('date_end', \__('End date', 'maradigma'), ''),
         ];

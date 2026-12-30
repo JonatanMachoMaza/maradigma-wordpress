@@ -6455,3 +6455,15 @@ msgstr ""
 
 msgid "These tickets cannot be booked online right now. Please choose another departure."
 msgstr ""
+
+msgid "Full day"
+msgstr ""
+
+msgid "Morning"
+msgstr ""
+
+msgid "Afternoon"
+msgstr ""
+
+msgid "Time of day"
+msgstr ""

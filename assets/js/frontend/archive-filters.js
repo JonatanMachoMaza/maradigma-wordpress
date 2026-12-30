@@ -2,6 +2,7 @@
 import TomSelect from 'tom-select/dist/js/tom-select.complete.js';
 import {
   buildBrowserUrl,
+  isHalfDay,
   buildSkipperOptionValue,
   isArchiveUiConfigParam,
   stepStepperValue
@@ -180,6 +181,14 @@ import {
       return false;
     }
 
+    if (['md_date_range', 'md_date_start_display', 'md_date_end_display'].includes(fieldName)) {
+      return true;
+    }
+
+    if (fieldName === 'md_day_part') {
+      return !$fieldElement.closest('form').find('[name="md_date_start"], [data-md-original-name="md_date_start"]').first().val();
+    }
+
     if (fieldName === 'md_page') {
       return false;
     }
@@ -307,12 +316,44 @@ import {
     });
   }
 
+  function halfDay($form) {
+    return isHalfDay($form.find('[data-md-day-part]').val());
+  }
+
+  function syncDayPart($form) {
+    var $part = $form.find('[data-md-day-part]');
+    if (!$part.length) return;
+    var single = halfDay($form);
+    var $start = $form.find('[name="md_date_start"], [data-md-original-name="md_date_start"]').first();
+    var $end = $form.find('[name="md_date_end"], [data-md-original-name="md_date_end"]').first();
+    var $range = $form.find('[data-md-date-range]').first();
+    var start = $start.val() || '';
+    if (single) $end.val(start);
+    if ($range.length) {
+      var picker = $range[0]._flatpickr;
+      var mode = single ? 'single' : 'range';
+      if (picker && picker.config.mode !== mode) {
+        picker.set('mode', mode);
+        var dates = [parseYmd(start), parseYmd($end.val())].filter(Boolean);
+        picker.setDate(single ? dates.slice(0, 1) : dates, false);
+        $range.val(formatHumanDateRange(dates[0], dates[1]));
+      }
+    } else {
+      $start.prop('required', single);
+      $end.add($form.find('[data-md-visible-name="md_date_end"]'))
+        .closest('.maradigma-filter, .maradigma-search-field, .maradigma-search-form__field').toggle(!single);
+      var display = $form.find('[data-md-visible-name="md_date_end"]')[0];
+      if (display && display._flatpickr) display._flatpickr.setDate(parseYmd($end.val()) || [], false);
+    }
+  }
+
   function sanitizeFormBeforeSubmit($formElement) {
     if (!$formElement || !$formElement.length) {
       return;
     }
 
     restoreTemporarilyRemovedNames($formElement);
+    syncDayPart($formElement);
     syncSkipperInputs($formElement);
     sanitizeRangeFieldsForSubmit($formElement);
     sanitizeEmptyFieldsForSubmit($formElement);
@@ -1404,7 +1445,7 @@ function ensureSkeletonStylesInjected() {
         var $targetElement = $(eventObject.target);
 
         if ($targetElement.is('[name="md_page"]')) return;
-        if ($targetElement.is('[name="md_date_range"]')) return;
+        if ($targetElement.is('[data-md-date-range]')) return;
         if (isSelect2InternalField($targetElement)) return;
 
         scheduleSubmit(400);
@@ -2042,9 +2083,9 @@ function ensureSkeletonStylesInjected() {
 
       try {
         window.flatpickr(this, buildFlatpickrConfig({
-          mode: 'range',
+          mode: halfDay($formElement) ? 'single' : 'range',
           closeOnSelect: false,
-          defaultDate: [getStart(), getEnd()].filter(Boolean),
+          defaultDate: (halfDay($formElement) ? [getStart()] : [getStart(), getEnd()]).filter(Boolean),
           onReady: function () {
             setDisplay(getStart(), getEnd());
           },
@@ -2058,12 +2099,17 @@ function ensureSkeletonStylesInjected() {
             }
 
             setTimeout(function () {
-              setDisplay(startDate, endDate);
+              // The visitor may have switched from a range to a single slot in this tick.
+              if (halfDay($formElement)) {
+                setDisplay(getStart(), getStart());
+              } else {
+                setDisplay(startDate, endDate);
+              }
             }, 0);
           },
           onChange: function (selectedDates) {
             var startDate = selectedDates[0] || null;
-            var endDate = selectedDates[1] || null;
+            var endDate = halfDay($formElement) ? startDate : selectedDates[1] || null;
 
             setStart(startDate);
             setEnd(endDate);
@@ -2092,6 +2138,11 @@ function ensureSkeletonStylesInjected() {
         }));
 
         $rangeInput.on('change.mdRange', function () {
+          if (halfDay($formElement)) {
+            setEnd(getStart());
+            setDisplay(getStart(), getStart());
+            return;
+          }
           var rawValue = String($rangeInput.val() || '').trim();
 
           if (!rawValue) {
@@ -2401,6 +2452,15 @@ function ensureSkeletonStylesInjected() {
     initSelect2Fields(contextRoot);
     initDatePickers(contextRoot);
     initRangeDatePickers(contextRoot);
+    $(contextRoot).find('[data-md-day-part]').each(function () {
+      var $form = $(this.form);
+      syncDayPart($form);
+      $(this).off('change.mdPart').on('change.mdPart', function () { syncDayPart($form); });
+      $form.off('change.mdPartDate').on('change.mdPartDate', '[name="md_date_start"], [data-md-visible-name="md_date_start"]', function () {
+        syncDayPart($form);
+      });
+      $form.off('submit.mdPart').on('submit.mdPart', function () { syncDayPart($form); });
+    });
     initRangeSliders(contextRoot);
     initArchivePagination(contextRoot);
   }

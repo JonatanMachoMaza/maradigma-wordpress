@@ -20,6 +20,9 @@ export const ARCHIVE_UI_CONFIG_PARAMS = [
 
 // Request-only parameters that do not belong in the address bar either.
 const ARCHIVE_REQUEST_ONLY_PARAMS = [
+  'md_date_range',
+  'md_date_start_display',
+  'md_date_end_display',
   'archive_base_url',
   'archive_scope',
   'md_lang',
@@ -31,6 +34,10 @@ const ARCHIVE_REQUEST_ONLY_PARAMS = [
   'date_picker_mode',
   'builders_options'
 ];
+
+export function isHalfDay(part) {
+  return part === 'morning' || part === 'afternoon';
+}
 
 export function isArchiveUiConfigParam(paramName) {
   return ARCHIVE_UI_CONFIG_PARAMS.indexOf(String(paramName || '').trim()) !== -1;
@@ -45,7 +52,7 @@ export function buildBrowserUrl(currentHref, serializedData) {
   var urlObject = new URL(currentHref);
 
   Array.from(urlObject.searchParams.keys()).forEach(function (key) {
-    if (String(key || '').indexOf('md_') === 0 || isArchiveUiConfigParam(key)) {
+    if (String(key || '').indexOf('md_') === 0 || ['date_start', 'date_end', 'day_part'].includes(key) || isArchiveUiConfigParam(key)) {
       urlObject.searchParams.delete(key);
     }
   });
